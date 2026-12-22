@@ -69,7 +69,16 @@ class Settings:
     supabase_anon_key: str = field(
         default_factory=lambda: _cfg("SUPABASE_ANON_KEY") or _cfg("SUPABASE_PUBLISHABLE_KEY", "")
     )
+    supabase_secret_key: str = field(default_factory=lambda: _cfg("SUPABASE_SECRET_KEY", ""))
     auth_pepper: str = field(default_factory=lambda: _cfg("AUTH_PEPPER", "agent-mind-dev-pepper"))
+
+    # Custom Email OTP Delivery (Gmail SMTP / Brevo / Resend)
+    smtp_host: str = field(default_factory=lambda: _cfg("SMTP_HOST", ""))
+    smtp_port: int = field(default_factory=lambda: int(_cfg("SMTP_PORT", "465")))
+    smtp_user: str = field(default_factory=lambda: _cfg("SMTP_USER", ""))
+    smtp_pass: str = field(default_factory=lambda: _cfg("SMTP_PASS", ""))
+    smtp_from: str = field(default_factory=lambda: _cfg("SMTP_FROM", ""))
+    resend_api_key: str = field(default_factory=lambda: _cfg("RESEND_API_KEY", ""))
 
     # Rate Limiting
     rate_limit_requests: int = field(default_factory=lambda: int(_cfg("RATE_LIMIT_REQUESTS", "30")))

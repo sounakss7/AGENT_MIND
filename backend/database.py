@@ -153,6 +153,20 @@ class ChatDatabase:
                 created_at TEXT NOT NULL
             )
             """,
+            """
+            CREATE TABLE IF NOT EXISTS otp_challenges (
+                email TEXT NOT NULL,
+                purpose TEXT NOT NULL,
+                otp_hash TEXT NOT NULL,
+                external_user_id TEXT DEFAULT '',
+                name TEXT DEFAULT '',
+                password_hash TEXT DEFAULT '',
+                attempts INTEGER NOT NULL DEFAULT 0,
+                expires_at REAL NOT NULL,
+                created_at REAL NOT NULL,
+                PRIMARY KEY (email, purpose)
+            )
+            """,
             "CREATE INDEX IF NOT EXISTS idx_chat_threads_user_updated ON chat_threads (user_id, updated_at)",
             "CREATE INDEX IF NOT EXISTS idx_messages_thread_created ON messages (thread_id, created_at)",
             "CREATE INDEX IF NOT EXISTS idx_arena_votes_user ON arena_votes (user_id, message_id)",
@@ -162,10 +176,11 @@ class ChatDatabase:
             "ALTER TABLE chat_threads ENABLE ROW LEVEL SECURITY",
             "ALTER TABLE messages ENABLE ROW LEVEL SECURITY",
             "ALTER TABLE arena_votes ENABLE ROW LEVEL SECURITY",
+            "ALTER TABLE otp_challenges ENABLE ROW LEVEL SECURITY",
             """
             DO $$
             BEGIN
-                REVOKE ALL ON TABLE users, chat_threads, messages, arena_votes FROM anon, authenticated;
+                REVOKE ALL ON TABLE users, chat_threads, messages, arena_votes, otp_challenges FROM anon, authenticated;
             EXCEPTION WHEN undefined_object THEN
                 NULL;
             END $$;
@@ -384,3 +399,54 @@ class ChatDatabase:
                 "promoted_winner": new_winner,
                 "content": new_content,
             }
+
+    # ── Custom Email OTP Challenges ─────────────────────────────────────────
+
+    def upsert_otp_challenge(
+        self,
+        email: str,
+        purpose: str,
+        otp_hash: str,
+        expires_at: float,
+        created_at: float,
+        external_user_id: str = "",
+        name: str = "",
+        password_hash: str = "",
+    ) -> None:
+        norm_email = email.strip().lower()
+        with self._connect() as conn:
+            self._execute(conn, "DELETE FROM otp_challenges WHERE email = ? AND purpose = ?", (norm_email, purpose))
+            self._execute(
+                conn,
+                """
+                INSERT INTO otp_challenges (
+                    email, purpose, otp_hash, external_user_id, name, password_hash, attempts, expires_at, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)
+                """,
+                (norm_email, purpose, otp_hash, external_user_id, name.strip(), password_hash, expires_at, created_at),
+            )
+
+    def get_otp_challenge(self, email: str, purpose: str) -> Optional[Dict[str, Any]]:
+        norm_email = email.strip().lower()
+        with self._connect() as conn:
+            cur = self._execute(
+                conn,
+                "SELECT * FROM otp_challenges WHERE email = ? AND purpose = ?",
+                (norm_email, purpose),
+            )
+            return self._row_to_dict(cur.fetchone())
+
+    def increment_otp_attempts(self, email: str, purpose: str) -> None:
+        norm_email = email.strip().lower()
+        with self._connect() as conn:
+            self._execute(
+                conn,
+                "UPDATE otp_challenges SET attempts = attempts + 1 WHERE email = ? AND purpose = ?",
+                (norm_email, purpose),
+            )
+
+    def delete_otp_challenge(self, email: str, purpose: str) -> None:
+        norm_email = email.strip().lower()
+        with self._connect() as conn:
+            self._execute(conn, "DELETE FROM otp_challenges WHERE email = ? AND purpose = ?", (norm_email, purpose))
+

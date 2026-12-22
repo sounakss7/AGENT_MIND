@@ -350,4 +350,65 @@ def test_supabase_email_otp_send_resend_and_verify(tmp_path: Path):
             assert m_ver.call_args_list[0].kwargs["json"]["token"] == "123456"
 
 
+def test_custom_smtp_otp_challenge_flow(tmp_path: Path):
+    from unittest.mock import MagicMock
+
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'custom_smtp_otp.db'}",
+        jwt_secret_key="smtp-jwt-secret",
+        supabase_url="",
+        supabase_anon_key="",
+        supabase_secret_key="",
+        smtp_user="sender@gmail.com",
+        smtp_pass="app-pass-placeholder",
+        auth_pepper="custom-otp-pepper",
+    )
+    app = create_app(settings)
+    sent_codes = []
+
+    def _capture_email(to_email, code, cfg, app_name="Neuroplexa AI"):
+        sent_codes.append((to_email, code))
+
+    with TestClient(app) as client:
+        with patch("backend.auth.send_otp_email", side_effect=_capture_email):
+            reg = client.post(
+                "/api/v1/auth/register",
+                json={"email": "verify@example.com", "name": "Verify User", "password": "StrongPassword123!"},
+            )
+            assert reg.status_code == 201, reg.text
+            assert reg.json()["access_token"] == ""
+            assert len(sent_codes) == 1
+            assert sent_codes[0][0] == "verify@example.com"
+            code = sent_codes[0][1]
+            assert len(code) == 6 and code.isdigit()
+
+            # Wrong OTP rejected with 401
+            bad = client.post(
+                "/api/v1/auth/otp/verify",
+                json={"email": "verify@example.com", "token": "000000", "otp_type": "signup"},
+            )
+            assert bad.status_code == 401
+
+            # Resend within 60s enforces cooldown (400)
+            fast_resend = client.post("/api/v1/auth/otp/resend", json={"email": "verify@example.com"})
+            assert fast_resend.status_code == 400
+
+            # Correct OTP succeeds and activates local account
+            ok = client.post(
+                "/api/v1/auth/otp/verify",
+                json={"email": "verify@example.com", "token": code, "otp_type": "signup"},
+            )
+            assert ok.status_code == 200, ok.text
+            assert ok.json()["access_token"]
+            assert ok.json()["user"]["email"] == "verify@example.com"
+
+            # Created user can now sign in cleanly with password
+            login_res = client.post(
+                "/api/v1/auth/login",
+                json={"email": "verify@example.com", "password": "StrongPassword123!"},
+            )
+            assert login_res.status_code == 200, login_res.text
+
+
+
 

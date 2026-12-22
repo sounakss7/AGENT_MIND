@@ -105,9 +105,10 @@ def get_me(user: AuthUser = Depends(get_current_user)) -> UserProfile:
 @router.post("/otp/send", response_model=MessageResponse)
 def send_otp(req: OtpSendRequest, request: Request) -> MessageResponse:
     enforce_rate_limit(request)
+    db: ChatDatabase = request.app.state.db
     settings: Settings = request.app.state.settings
     try:
-        send_email_otp(req.email, settings, create_user=req.create_user)
+        send_email_otp(req.email, settings, create_user=req.create_user, db=db)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return MessageResponse(status="ok", message="Verification code sent to email.")
@@ -116,9 +117,10 @@ def send_otp(req: OtpSendRequest, request: Request) -> MessageResponse:
 @router.post("/otp/resend", response_model=MessageResponse)
 def resend_otp(req: OtpResendRequest, request: Request) -> MessageResponse:
     enforce_rate_limit(request)
+    db: ChatDatabase = request.app.state.db
     settings: Settings = request.app.state.settings
     try:
-        resend_signup_otp(req.email, settings)
+        resend_signup_otp(req.email, settings, db=db)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return MessageResponse(status="ok", message="Verification code resent.")

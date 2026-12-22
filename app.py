@@ -83,6 +83,7 @@ from backend.auth import (
     send_email_otp,
     verify_email_otp,
 )
+from backend.otp_mailer import mailer_configured
 
 # =================================================================================
 # PAGE SETUP
@@ -101,6 +102,18 @@ def get_auth_infra():
         or get_secret("SUPABASE_PUBLISHABLE_KEY")
     )
     settings.supabase_jwt_secret = settings.supabase_jwt_secret or get_secret("SUPABASE_JWT_SECRET")
+    settings.supabase_secret_key = settings.supabase_secret_key or get_secret("SUPABASE_SECRET_KEY")
+    settings.smtp_host = settings.smtp_host or get_secret("SMTP_HOST")
+    smtp_port_s = get_secret("SMTP_PORT")
+    if smtp_port_s:
+        try:
+            settings.smtp_port = int(smtp_port_s)
+        except ValueError:
+            pass
+    settings.smtp_user = settings.smtp_user or get_secret("SMTP_USER")
+    settings.smtp_pass = settings.smtp_pass or get_secret("SMTP_PASS")
+    settings.smtp_from = settings.smtp_from or get_secret("SMTP_FROM")
+    settings.resend_api_key = settings.resend_api_key or get_secret("RESEND_API_KEY")
     db_secret = get_secret("DATABASE_URL")
     if db_secret:
         settings.database_url = db_secret
@@ -707,12 +720,22 @@ def _record_auth_failure(identifier: str, reason: str) -> None:
 def render_auth_gate() -> None:
     settings, db = get_auth_infra()
     using_supabase = bool(settings.supabase_url and settings.supabase_anon_key)
+    using_mailer = mailer_configured(settings)
+    otp_ready = using_supabase or using_mailer
+    if using_supabase and using_mailer:
+        mode_label = "Supabase Auth + Custom SMTP OTP"
+    elif using_mailer:
+        mode_label = "Custom SMTP OTP + Local DB"
+    elif using_supabase:
+        mode_label = "Supabase Auth (Email OTP)"
+    else:
+        mode_label = "Local JWT + PBKDF2-SHA256"
 
     with st.sidebar:
         st.markdown('<div class="np-brand-title" style="font-size:1.5rem;">🧠 Neuroplexa AI</div>', unsafe_allow_html=True)
         st.caption("Multi-Model Agentic Workspace")
         st.info("Sign in or use 1-Click Demo Guest on the right to start chatting.")
-        st.caption(f"Auth Mode: `{'Supabase Auth (Email OTP)' if using_supabase else 'Local JWT + PBKDF2-SHA256'}`")
+        st.caption(f"Auth Mode: `{mode_label}`")
 
     _, center_col, _ = st.columns([0.65, 1.7, 0.65])
     with center_col:
@@ -743,7 +766,7 @@ def render_auth_gate() -> None:
         pending_notice = st.session_state.get("pending_otp_notice", "")
 
         with st.container(border=True):
-            if pending_email and using_supabase:
+            if pending_email and otp_ready:
                 st.markdown("#### 📩 Verify Your Email Code")
                 if pending_notice:
                     st.success(pending_notice)
@@ -777,9 +800,9 @@ def render_auth_gate() -> None:
                         else:
                             try:
                                 if pending_mode == "signup":
-                                    resend_signup_otp(pending_email, settings)
+                                    resend_signup_otp(pending_email, settings, db=db)
                                 else:
-                                    send_email_otp(pending_email, settings, create_user=True)
+                                    send_email_otp(pending_email, settings, create_user=True, db=db)
                                 st.session_state.otp_last_sent_ts = time.time()
                                 st.session_state.pending_otp_notice = f"Fresh code sent to {pending_email}!"
                                 st.rerun()
@@ -846,8 +869,8 @@ def render_auth_gate() -> None:
                                 st.error(f"Registration error: {exc}")
 
                 with otp_tab:
-                    if not using_supabase:
-                        st.info("Passwordless Email OTP activates automatically when Supabase Auth credentials are configured.")
+                    if not otp_ready:
+                        st.info("Passwordless Email OTP activates when Custom SMTP/Resend or Supabase Auth is configured.")
                     else:
                         with st.form("send_otp_form", clear_on_submit=False, border=False):
                             otp_email = st.text_input("Email Address", placeholder="sounak@example.com", key="otp_login_email")
@@ -859,7 +882,7 @@ def render_auth_gate() -> None:
                             )
                         if otp_req_btn:
                             try:
-                                send_email_otp(otp_email, settings, create_user=True)
+                                send_email_otp(otp_email, settings, create_user=True, db=db)
                                 st.session_state.pending_otp_email = otp_email.strip().lower()
                                 st.session_state.pending_otp_mode = "email"
                                 st.session_state.otp_last_sent_ts = time.time()
