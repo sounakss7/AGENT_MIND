@@ -151,9 +151,11 @@ def create_copy_button(text_to_copy: str, button_key: str):
     safe_json = json.dumps(text_to_copy).replace("</script>", "<\\/script>").replace("</Script>", "<\\/Script>")
     html_code = f"""
         <button id="{button_id}" style="
-            background-color: transparent; border: 1px solid #4CAF50; color: #4CAF50;
-            padding: 5px 10px; border-radius: 5px; cursor: pointer; font-size: 12px;">
-            Copy Text
+            background: rgba(99, 102, 241, 0.14); border: 1px solid rgba(99, 102, 241, 0.45);
+            color: #c7d2fe; padding: 6px 14px; border-radius: 8px; cursor: pointer;
+            font-size: 12px; font-weight: 500; font-family: Inter, system-ui, sans-serif;
+            transition: all 0.15s ease;">
+            📋 Copy Response
         </button>
         <script>
             (function() {{
@@ -163,13 +165,15 @@ def create_copy_button(text_to_copy: str, button_key: str):
                     btn.addEventListener("click", function() {{
                         navigator.clipboard.writeText(copyText).then(function() {{
                             const originalText = btn.innerHTML;
-                            btn.innerHTML = 'Copied!';
-                            btn.style.borderColor = "#ffffff";
-                            btn.style.color = "#ffffff";
+                            btn.innerHTML = '✓ Copied';
+                            btn.style.borderColor = "#10b981";
+                            btn.style.background = "rgba(16, 185, 129, 0.18)";
+                            btn.style.color = "#6ee7b7";
                             setTimeout(function() {{
                                 btn.innerHTML = originalText;
-                                btn.style.borderColor = "#4CAF50";
-                                btn.style.color = "#4CAF50";
+                                btn.style.borderColor = "rgba(99, 102, 241, 0.45)";
+                                btn.style.background = "rgba(99, 102, 241, 0.14)";
+                                btn.style.color = "#c7d2fe";
                             }}, 2000);
                         }}, function(err) {{
                             console.error('Could not copy text: ', err);
@@ -189,39 +193,128 @@ def set_animated_fluid_background():
     st.markdown(
         """
         <style>
-        @keyframes fluidMove {
-            0%   { background-position: 0%   50%; }
-            25%  { background-position: 100% 50%; }
-            50%  { background-position: 100% 100%; }
-            75%  { background-position: 0%   100%; }
-            100% { background-position: 0%   50%; }
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
+        html, body, [class*="css"] {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+        code, pre {
+            font-family: 'JetBrains Mono', monospace !important;
         }
         .stApp {
-            background: linear-gradient(45deg, #0a0c27, #001f5a, #4a0d6a, #0052D4);
-            background-size: 300% 300%;
-            animation: fluidMove 20s ease infinite;
-            color: #ffffff;
+            background-color: #0b0f19;
+            background-image:
+                radial-gradient(circle at 18% 12%, rgba(99, 102, 241, 0.14), transparent 42%),
+                radial-gradient(circle at 84% 84%, rgba(16, 185, 129, 0.09), transparent 44%);
+            color: #f3f4f6;
         }
-        [data-testid="stSidebar"] > div:first-child { background-color: rgba(10, 12, 39, 0.95); }
-        .st-emotion-cache-16txtl3                   { background-color: rgba(10, 12, 39, 0.8); }
-        [data-testid="chat-message-container"] {
-            background-color: rgba(0, 31, 90, 0.7);
-            border-radius: 10px; padding: 15px !important;
-            margin-bottom: 10px; border: 1px solid rgba(255,255,255,0.1);
+        /* Hide default Streamlit deploy button & clutter */
+        #MainMenu, footer, [data-testid="stAppDeployButton"] {
+            visibility: hidden;
+        }
+        [data-testid="stHeader"] {
+            background: transparent;
+        }
+        /* Sidebar surface */
+        [data-testid="stSidebar"] > div:first-child {
+            background: linear-gradient(180deg, #0e1424 0%, #0b0f19 100%);
+            border-right: 1px solid rgba(255, 255, 255, 0.07);
+        }
+        /* Sleek rounded chat bubbles */
+        [data-testid="stChatMessage"], [data-testid="chat-message-container"] {
+            background: rgba(17, 24, 39, 0.78);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 14px;
+            padding: 16px 18px !important;
+            margin-bottom: 12px;
+        }
+        /* Buttons & Forms */
+        .stButton > button, .stFormSubmitButton > button {
+            border-radius: 10px !important;
+            font-weight: 500 !important;
+            transition: transform 0.12s ease, border-color 0.15s ease !important;
+        }
+        .stButton > button:hover, .stFormSubmitButton > button:hover {
+            border-color: rgba(99, 102, 241, 0.7) !important;
+        }
+        /* Hero & Badges */
+        .np-brand-title {
+            font-size: 2.05rem;
+            font-weight: 700;
+            letter-spacing: -0.025em;
+            background: linear-gradient(90deg, #ffffff 0%, #a5b4fc 60%, #6ee7b7 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 4px;
+        }
+        .np-pill-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin: 10px 0 18px 0;
+        }
+        .np-pill {
+            font-size: 0.76rem;
+            font-weight: 500;
+            padding: 4px 10px;
+            border-radius: 999px;
+            background: rgba(99, 102, 241, 0.12);
+            border: 1px solid rgba(99, 102, 241, 0.28);
+            color: #c7d2fe;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .np-account-card {
+            background: rgba(30, 41, 59, 0.55);
+            border: 1px solid rgba(99, 102, 241, 0.25);
+            border-radius: 12px;
+            padding: 12px 14px;
+            margin-bottom: 10px;
+        }
+        .np-badge-win {
+            display: inline-block;
+            font-size: 0.78rem;
+            font-weight: 600;
+            padding: 3px 10px;
+            border-radius: 999px;
+            background: rgba(16, 185, 129, 0.15);
+            border: 1px solid rgba(16, 185, 129, 0.45);
+            color: #6ee7b7;
+            margin-bottom: 8px;
+        }
+        .np-badge-alt {
+            display: inline-block;
+            font-size: 0.78rem;
+            font-weight: 600;
+            padding: 3px 10px;
+            border-radius: 999px;
+            background: rgba(148, 163, 184, 0.14);
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            color: #cbd5e1;
+            margin-bottom: 8px;
+        }
+        .np-judge-banner {
+            background: rgba(99, 102, 241, 0.09);
+            border: 1px solid rgba(99, 102, 241, 0.25);
+            border-radius: 10px;
+            padding: 12px 14px;
+            margin-top: 10px;
+            margin-bottom: 8px;
         }
         .history-card {
-            background: rgba(0, 31, 90, 0.6);
-            border: 1px solid rgba(79, 142, 247, 0.3);
-            border-radius: 10px;
+            background: rgba(17, 24, 39, 0.75);
+            border: 1px solid rgba(99, 102, 241, 0.25);
+            border-radius: 12px;
             padding: 12px 16px;
             margin-bottom: 8px;
         }
         .date-header {
-            color: #4f8ef7;
-            font-size: 1.1rem;
-            font-weight: bold;
+            color: #a5b4fc;
+            font-size: 1.05rem;
+            font-weight: 600;
             margin: 16px 0 8px 0;
-            border-bottom: 1px solid rgba(79,142,247,0.3);
+            border-bottom: 1px solid rgba(99, 102, 241, 0.25);
             padding-bottom: 4px;
         }
         </style>
@@ -590,17 +683,27 @@ def render_auth_gate() -> None:
     using_supabase = bool(settings.supabase_url and settings.supabase_anon_key)
 
     with st.sidebar:
-        st.title("🧠 Neuroplexa AI")
-        st.write("Multi-Model Agent with Long-Term Memory")
-        st.info("Sign in or launch Demo Guest mode on the main panel to unlock Chat, Memory, and MoA Arena.")
-        st.caption(f"Auth Provider: `{'Supabase Auth' if using_supabase else 'Local JWT + PBKDF2-SHA256'}`")
+        st.markdown('<div class="np-brand-title" style="font-size:1.5rem;">🧠 Neuroplexa AI</div>', unsafe_allow_html=True)
+        st.caption("Multi-Model Agentic Workspace")
+        st.info("Sign in or use 1-Click Demo Guest on the right to start chatting.")
+        st.caption(f"Auth Mode: `{'Supabase Auth' if using_supabase else 'Local JWT + PBKDF2-SHA256'}`")
 
-    _, center_col, _ = st.columns([0.8, 1.4, 0.8])
+    _, center_col, _ = st.columns([0.65, 1.7, 0.65])
     with center_col:
-        st.markdown("## 🧠 Welcome to Neuroplexa AI")
-        st.caption(
-            "Sign in to persist your encrypted Qdrant memory and Arena history, "
-            "or try the workspace immediately with 1-click Demo Guest access."
+        st.markdown(
+            """
+            <div class="np-brand-title">🧠 Neuroplexa AI Workspace</div>
+            <div style="color:#9ca3af; font-size:0.95rem; margin-bottom:8px;">
+                Multi-model reasoning arena with identity-scoped vector memory &amp; guardrails.
+            </div>
+            <div class="np-pill-row">
+                <span class="np-pill">⚡ SelfRouter (&lt;0.1ms)</span>
+                <span class="np-pill">⚔️ Blind MoA Judge</span>
+                <span class="np-pill">🔐 HMAC-Scoped Memory</span>
+                <span class="np-pill">🛡️ 4-Layer Guardrails</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
 
         now = time.time()
@@ -609,52 +712,55 @@ def render_auth_gate() -> None:
         if is_locked:
             st.error(f"⛔ Authentication temporarily locked. Retry in {int(lockout_time - now)}s.")
 
-        signin_tab, signup_tab = st.tabs(["🔐 Sign In", "📝 Create Account"])
+        with st.container(border=True):
+            signin_tab, signup_tab = st.tabs(["🔐 Sign In", "📝 Create Account"])
 
-        with signin_tab:
-            with st.form("signin_form", clear_on_submit=False):
-                si_email = st.text_input("Email", placeholder="sounak@example.com")
-                si_pass = st.text_input("Password", type="password", placeholder="Enter your password")
-                si_submit = st.form_submit_button("Sign In", use_container_width=True, disabled=is_locked, type="primary")
-            if si_submit:
-                try:
-                    res = authenticate_account(si_email, si_pass, settings, db)
-                    _activate_auth_session(res)
-                    st.rerun()
-                except ValueError as err:
-                    _record_auth_failure(si_email, str(err))
-                except Exception as exc:
-                    st.error(f"Authentication service error: {exc}")
-
-        with signup_tab:
-            with st.form("signup_form", clear_on_submit=False):
-                su_name = st.text_input("Full Name", placeholder="Sounak Sarkar")
-                su_email = st.text_input("Email", placeholder="sounak@example.com")
-                su_pass = st.text_input("Password (min 8 chars)", type="password")
-                su_confirm = st.text_input("Confirm Password", type="password")
-                su_submit = st.form_submit_button("Create Account", use_container_width=True, disabled=is_locked, type="primary")
-            if su_submit:
-                if su_pass != su_confirm:
-                    st.error("Passwords do not match.")
-                else:
+            with signin_tab:
+                with st.form("signin_form", clear_on_submit=False, border=False):
+                    si_email = st.text_input("Email Address", placeholder="sounak@example.com")
+                    si_pass = st.text_input("Password", type="password", placeholder="Enter your password")
+                    si_submit = st.form_submit_button("Sign In", use_container_width=True, disabled=is_locked, type="primary")
+                if si_submit:
                     try:
-                        res = register_account(su_email, su_name, su_pass, settings, db)
-                        if res.get("requires_email_confirmation"):
-                            st.success("Account created! Please check your email to confirm, then sign in.")
-                        else:
-                            _activate_auth_session(res)
-                            st.rerun()
+                        res = authenticate_account(si_email, si_pass, settings, db)
+                        _activate_auth_session(res)
+                        st.rerun()
                     except ValueError as err:
-                        st.error(str(err))
+                        _record_auth_failure(si_email, str(err))
                     except Exception as exc:
-                        st.error(f"Registration error: {exc}")
+                        st.error(f"Authentication service error: {exc}")
 
-        st.markdown("---")
+            with signup_tab:
+                with st.form("signup_form", clear_on_submit=False, border=False):
+                    su_name = st.text_input("Full Name", placeholder="Sounak Sarkar")
+                    su_email = st.text_input("Email Address", placeholder="sounak@example.com")
+                    c_pw1, c_pw2 = st.columns(2)
+                    with c_pw1:
+                        su_pass = st.text_input("Password (8+ chars)", type="password")
+                    with c_pw2:
+                        su_confirm = st.text_input("Confirm Password", type="password")
+                    su_submit = st.form_submit_button("Create Account", use_container_width=True, disabled=is_locked, type="primary")
+                if su_submit:
+                    if su_pass != su_confirm:
+                        st.error("Passwords do not match.")
+                    else:
+                        try:
+                            res = register_account(su_email, su_name, su_pass, settings, db)
+                            if res.get("requires_email_confirmation"):
+                                st.success("Account created! Please check your email to confirm, then sign in.")
+                            else:
+                                _activate_auth_session(res)
+                                st.rerun()
+                        except ValueError as err:
+                            st.error(str(err))
+                        except Exception as exc:
+                            st.error(f"Registration error: {exc}")
+
         if st.button("🚀 Continue as Demo Guest (1-Click)", use_container_width=True):
             res = create_demo_guest_session(settings, db)
             _activate_auth_session(res)
             st.rerun()
-        st.caption("Demo Guest isolates your session memory automatically and requires no signup.")
+        st.caption("Demo Guest spins up an isolated ephemeral workspace with zero signup required.")
 
 
 if st.session_state.authenticated_user is None:
@@ -667,10 +773,10 @@ SESSION_ID = st.session_state.session_id
 # SIDEBAR
 # =================================================================================
 with st.sidebar:
-    st.title("🧠 Neuroplexa AI")
-    st.write("Multi-Model Agent with Long-Term Memory")
+    st.markdown('<div class="np-brand-title" style="font-size:1.55rem;">🧠 Neuroplexa AI</div>', unsafe_allow_html=True)
+    st.caption("Multi-Model Agent & Memory Workspace")
 
-    # ── Authenticated Account Panel ───────────────────────────────
+    # ── Authenticated Account Card ────────────────────────────────
     cur_user = st.session_state.authenticated_user
     provider_label = {
         "local": "JWT Account",
@@ -678,16 +784,25 @@ with st.sidebar:
         "guest": "Demo Guest",
     }.get(cur_user.get("provider", "local"), "Authenticated")
 
-    st.markdown("### 👤 Signed-In Account")
-    st.markdown(f"**{html.escape(cur_user.get('name', 'User'))}** · `{provider_label}`")
-    if cur_user.get("provider") != "guest":
-        st.caption(f"✉️ {cur_user.get('email', '')}")
-    else:
-        st.caption("Temporary session — sign up to persist long-term memory across logins.")
-
+    safe_name = html.escape(cur_user.get("name", "User"))
+    safe_sub = html.escape(cur_user.get("email", "")) if cur_user.get("provider") != "guest" else "Ephemeral Demo Session"
     mem_count = get_memory_count(SESSION_ID)
-    st.metric("🧠 Memories stored", mem_count)
-    st.caption(f"🔑 Memory ID: `{mask_session_id(SESSION_ID)}`")
+
+    st.markdown(
+        f"""
+        <div class="np-account-card">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <span style="font-weight:600; font-size:0.95rem;">👤 {safe_name}</span>
+                <span class="np-pill" style="padding:2px 8px; font-size:0.7rem;">{provider_label}</span>
+            </div>
+            <div style="color:#9ca3af; font-size:0.78rem; margin-top:4px;">{safe_sub}</div>
+            <div style="color:#a5b4fc; font-size:0.75rem; margin-top:6px;">
+                🧠 Memories: <b>{mem_count}</b> &nbsp;·&nbsp; ID: <code>{mask_session_id(SESSION_ID)}</code>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     if st.button("🚪 Sign Out", use_container_width=True):
         audit_logger.log(SESSION_ID, "AUTH_LOGOUT", detail="User signed out cleanly.")
@@ -704,9 +819,7 @@ with st.sidebar:
                 del st.session_state[cache_key]
         st.rerun()
 
-    # ── Arena Models (Mixture-of-Agents) ─────────────────────────
-    st.markdown("---")
-    st.markdown("### ⚔️ Arena Models (MoA)")
+    # ── Arena & Judge Settings ────────────────────────────────────
     contender_options = [
         "Gemini 3.5 Flash-Lite",
         "Groq GPT-OSS 120B",
@@ -714,23 +827,6 @@ with st.sidebar:
         "DeepSeek Flash",
         "Kimi K3",
     ]
-
-    col_m1, col_m2 = st.columns(2)
-    with col_m1:
-        contender_a = st.selectbox(
-            "Contender A",
-            contender_options,
-            index=0,
-            help="First candidate model competing in Mixture-of-Agents."
-        )
-    with col_m2:
-        contender_b = st.selectbox(
-            "Contender B",
-            contender_options,
-            index=1,
-            help="Second candidate model competing in Mixture-of-Agents."
-        )
-
     model_type_map = {
         "Gemini 3.5 Flash-Lite": "gemini",
         "Gemini 3.8 Flash": "gemini",
@@ -740,23 +836,12 @@ with st.sidebar:
         "DeepSeek Flash": "deepseek-flash",
         "Kimi K3": "kimi-k3",
     }
-    candidate_a_type = model_type_map.get(contender_a, "gemini")
-    candidate_b_type = model_type_map.get(contender_b, "groq")
-
-    # ── Arena Judge Selection ────────────────────────────────────
-    st.markdown("### ⚖️ Arena Judge & Evaluation")
     judge_options = [
         "Mistral AI (Impartial External Judge)",
         "Gemini 3.5 Flash-Lite (Analytical Judge)",
         "Groq GPT-OSS 120B (High-Speed Judge)",
         "🧑 Human Judge (You Decide!)",
     ]
-    judge_choice = st.selectbox(
-        "Evaluation Judge",
-        judge_options,
-        index=0,
-        help="Select the AI judge to arbitrate the arena comparison, or choose Human Judge to evaluate directly."
-    )
     judge_map = {
         "Mistral AI (Impartial External Judge)": "mistral",
         "Gemini 3.5 Flash-Lite (Analytical Judge)": "gemini",
@@ -765,21 +850,11 @@ with st.sidebar:
         "Groq GPT-OSS 120B (High-Speed Judge)": "groq",
         "🧑 Human Judge (You Decide!)": "human",
     }
-    selected_judge_type = judge_map.get(judge_choice, "mistral")
-
-    # ── Query Routing Engine Selection ───────────────────────────
-    st.markdown("### 🧭 Query Routing Engine")
     routing_options = [
         "⚡ Self-Routing Engine (Local, <1ms)",
         "🌐 Gemini 3.5 Flash-Lite (LLM Router)",
         "🚀 Groq GPT-OSS 120B (LLM Router)",
     ]
-    routing_choice = st.selectbox(
-        "Routing Engine",
-        routing_options,
-        index=0,
-        help="Rule-based regex pre-router with negative-constraint guards (p50 ~0.014ms, 92.2% accuracy on 90-query eval set). Avoids external router LLM calls."
-    )
     routing_map = {
         "⚡ Self-Routing Engine (Local, <1ms)": "self",
         "🌐 Gemini 3.5 Flash-Lite (LLM Router)": "gemini",
@@ -787,11 +862,44 @@ with st.sidebar:
         "🌐 Gemini 2.5 Flash (LLM Router)": "gemini",
         "🚀 Groq GPT-OSS 120B (LLM Router)": "groq",
     }
-    selected_routing_mode = routing_map.get(routing_choice, "self")
 
-    # ── Model Benchmarks Matrix Expander ──────────────────────────
-    with st.expander("📊 Model Benchmarks & Specs", expanded=False):
-        st.markdown("**Mixture-of-Agents Contenders & Performance:**")
+    with st.expander("⚔️ Arena & Judge Models", expanded=True):
+        col_m1, col_m2 = st.columns(2)
+        with col_m1:
+            contender_a = st.selectbox(
+                "Contender A",
+                contender_options,
+                index=0,
+                help="First candidate model competing in Mixture-of-Agents."
+            )
+        with col_m2:
+            contender_b = st.selectbox(
+                "Contender B",
+                contender_options,
+                index=1,
+                help="Second candidate model competing in Mixture-of-Agents."
+            )
+        candidate_a_type = model_type_map.get(contender_a, "gemini")
+        candidate_b_type = model_type_map.get(contender_b, "groq")
+
+        judge_choice = st.selectbox(
+            "Evaluation Judge",
+            judge_options,
+            index=0,
+            help="Select the AI judge to arbitrate the arena comparison, or choose Human Judge to evaluate directly."
+        )
+        selected_judge_type = judge_map.get(judge_choice, "mistral")
+
+    with st.expander("🧭 Routing & Model Specs", expanded=False):
+        routing_choice = st.selectbox(
+            "Routing Engine",
+            routing_options,
+            index=0,
+            help="Rule-based regex pre-router with negative-constraint guards (p50 ~0.014ms, 92.2% accuracy on 90-query eval set). Avoids external router LLM calls."
+        )
+        selected_routing_mode = routing_map.get(routing_choice, "self")
+
+        st.markdown("**Contender Benchmarks:**")
         bench_data = []
         for m_name, stats in MODEL_BENCHMARKS.items():
             bench_data.append({
@@ -803,103 +911,75 @@ with st.sidebar:
             })
         st.dataframe(pd.DataFrame(bench_data), hide_index=True)
 
-    # ── Security status ───────────────────────────────────────────
-    st.markdown("---")
-    st.markdown("### 🛡️ Security Status")
-    recent_blocks = [e for e in st.session_state.security_events
-                     if e.get("severity") == "BLOCK"]
+    with st.expander("📂 File Analysis & Web Tools", expanded=False):
+        uploaded_file = st.file_uploader(
+            "Upload document or code",
+            type=["pdf", "txt", "py", "js", "html", "css"],
+        )
+        ask_about_file = False
+        if uploaded_file:
+            ask_about_file = st.checkbox(
+                "📎 Query attached file",
+                value=False,
+                help="Check to direct your question to the uploaded file. Uncheck to chat normally with agent tools.",
+            )
+            if not ask_about_file:
+                st.caption("ℹ️ File attached but inactive. Check above to query it.")
+
+        search_query = st.text_input("Quick Google Search", placeholder="Search the web...", key="google_search")
+        if st.button("🔍 Open Web Search", use_container_width=True):
+            if search_query:
+                encoded_query = quote_plus(search_query)
+                st.link_button("Open Google Results", url=f"https://www.google.com/search?q={encoded_query}", use_container_width=True)
+            else:
+                st.warning("Enter a search query first.")
+
+    # ── Security status pill ──────────────────────────────────────
+    recent_blocks = [e for e in st.session_state.security_events if e.get("severity") == "BLOCK"]
     if recent_blocks:
-        st.warning(f"⚠️ {len(recent_blocks)} blocked event(s) this session.")
+        st.warning(f"🛡️ Guardrails: {len(recent_blocks)} threat(s) blocked")
     else:
-        st.success("✅ No threats detected this session.")
+        st.success("🛡️ Guardrails Active · 0 threats")
 
-    st.markdown("---")
+    with st.expander("📊 Live Stats & Reset", expanded=False):
+        metrics = st.session_state.metrics
+        col1, col2 = st.columns(2)
+        col1.metric("Requests", metrics["total_requests"])
+        col2.metric("Avg Latency", f"{metrics['average_latency']:.2f}s")
+        if metrics.get("human_overrides", 0) > 0:
+            st.metric("🔄 Human Overrides", metrics["human_overrides"])
 
-    # ── Google Search ─────────────────────────────────────────────
-    st.header("🔍 Google Search")
-    search_query = st.text_input("Search the web directly...", key="google_search")
-    if st.button("Search"):
-        if search_query:
-            encoded_query = quote_plus(search_query)
-            st.link_button("Open Google search results",
-                           url=f"https://www.google.com/search?q={encoded_query}")
-        else:
-            st.warning("Please enter a search query.")
+        if metrics["total_requests"] > 0:
+            tool_df = pd.DataFrame(list(metrics["tool_usage"].items()), columns=["Tool", "Count"])
+            st.bar_chart(tool_df.set_index("Tool"), height=140)
 
-    # ── File Upload ───────────────────────────────────────────────
-    st.header("📂 File Analysis")
-    uploaded_file = st.file_uploader(
-        "Upload a file to ask questions about it",
-        type=["pdf", "txt", "py", "js", "html", "css"],
-    )
-    ask_about_file = False
-    if uploaded_file:
-        ask_about_file = st.checkbox(
-            "📎 Ask about attached file",
-            value=False,
-            help="Check to direct your question to the uploaded file. Uncheck to chat normally with agent tools.",
-        )
-        if not ask_about_file:
-            st.caption("ℹ️ File attached but inactive. Check the box above to query this file.")
+        total_feedback = metrics["accuracy_feedback"]["👍"] + metrics["accuracy_feedback"]["👎"]
+        if total_feedback > 0:
+            positive_rate = (metrics["accuracy_feedback"]["👍"] / total_feedback) * 100
+            st.metric("Positive Feedback", f"{positive_rate:.1f}%")
 
-    # ── Utilities ─────────────────────────────────────────────────
-    st.header("🧭 Utilities")
-    if st.button("🗑️ Clear Chat History & Reset Metrics"):
-        clear_memory(session_id=SESSION_ID)
-        for cache_key in ["history_cache", "audit_cache", "audit_cache_my", "audit_cache_all"]:
-            if cache_key in st.session_state:
-                del st.session_state[cache_key]
-        if "file_cache" in st.session_state:
-            st.session_state.file_cache = {}
-        st.session_state.messages        = []
-        st.session_state.trajectory      = []
-        st.session_state.security_events = []
-        st.session_state.metrics = {
-            "total_requests": 0,
-            "tool_usage": {"Comparison": 0, "Image Gen": 0, "Web Search": 0, "File Analysis": 0},
-            "total_latency": 0.0, "average_latency": 0.0,
-            "accuracy_feedback": {"👍": 0, "👎": 0},
-            "human_overrides": 0,
-            "last_query_details": {},
-        }
-        st.rerun()
+        if metrics.get("last_query_details"):
+            st.json(metrics["last_query_details"])
 
-    st.markdown("### 💡 AI Tip")
-    st.info(random.choice([
-        "Check the 📜 History tab to browse all your past conversations!",
-        "Use 🔍 Search in History to find any past message instantly.",
-        "Click ↩️ Reload in History to continue any past conversation.",
-        "Sign in with your account to sync long-term memory across devices!",
-        "Try Demo Guest mode or create an account to persist your Qdrant history.",
-        "Check 🔒 Security tab to see your threat audit log.",
-    ]))
-
-    # ── Live stats ────────────────────────────────────────────────
-    st.header("📊 Live Stats")
-    metrics  = st.session_state.metrics
-    col1, col2 = st.columns(2)
-    col1.metric("Requests",    metrics["total_requests"])
-    col2.metric("Avg Latency", f"{metrics['average_latency']:.2f} s")
-    if metrics.get("human_overrides", 0) > 0:
-        st.metric("🔄 Human Overrides", metrics["human_overrides"])
-
-    if metrics["total_requests"] > 0:
-        tool_df = pd.DataFrame(
-            list(metrics["tool_usage"].items()), columns=["Tool", "Count"]
-        )
-        st.bar_chart(tool_df.set_index("Tool"), height=150)
-
-    st.subheader("📈 Live App Accuracy")
-    total_feedback = (metrics["accuracy_feedback"]["👍"]
-                      + metrics["accuracy_feedback"]["👎"])
-    if total_feedback > 0:
-        positive_rate = (metrics["accuracy_feedback"]["👍"] / total_feedback) * 100
-        st.metric("Positive Feedback Rate", f"{positive_rate:.1f}%")
-    else:
-        st.info("No feedback yet.")
-
-    with st.expander("🕵️ See Last Query Details"):
-        st.json(metrics["last_query_details"])
+        if st.button("🗑️ Clear Chat & Memory", use_container_width=True):
+            clear_memory(session_id=SESSION_ID)
+            for cache_key in ["history_cache", "audit_cache", "audit_cache_my", "audit_cache_all"]:
+                if cache_key in st.session_state:
+                    del st.session_state[cache_key]
+            if "file_cache" in st.session_state:
+                st.session_state.file_cache = {}
+            st.session_state.messages = []
+            st.session_state.trajectory = []
+            st.session_state.security_events = []
+            st.session_state.metrics = {
+                "total_requests": 0,
+                "tool_usage": {"Comparison": 0, "Image Gen": 0, "Web Search": 0, "File Analysis": 0},
+                "total_latency": 0.0, "average_latency": 0.0,
+                "accuracy_feedback": {"👍": 0, "👎": 0},
+                "human_overrides": 0,
+                "last_query_details": {},
+            }
+            st.rerun()
 
 
 # =================================================================================
@@ -918,21 +998,56 @@ with security_tab:
 # CHAT TAB
 # =================================================================================
 with chat_tab:
-    st.title("🧠 Neuroplexa AI Workspace")
+    st.markdown('<div class="np-brand-title">🧠 Neuroplexa AI Workspace</div>', unsafe_allow_html=True)
+    st.caption(
+        f"Active Contenders: **{contender_a}** vs **{contender_b}** · Judge: **{judge_choice.split(' (')[0]}** · Router: **{routing_choice.split(' (')[0]}**"
+    )
+
+    # Empty-state starter prompt chips for 1-click exploration
+    if not st.session_state.messages:
+        st.markdown("---")
+        st.markdown("#### ✨ Quick-Start Examples")
+        st.caption("Click any capability below to run it end-to-end, or type your own prompt at the bottom.")
+        starter_cols = st.columns(4)
+        starters = [
+            ("⚡ Code & Compare", "Write a concise Python function for binary search with edge-case tests"),
+            ("🌐 Live Web Search", "/search latest breakthroughs in multimodal AI 2026"),
+            ("🎨 Image Synthesis", "/image minimalist isometric cloud server architecture"),
+            ("🛡️ Security & Crypto", "Explain HMAC-SHA256 identity scoping and Luhn validation in 4 bullets"),
+        ]
+        for idx, (btn_label, sample_prompt) in enumerate(starters):
+            with starter_cols[idx]:
+                if st.button(btn_label, key=f"starter_{idx}", use_container_width=True):
+                    st.session_state.pending_prompt = sample_prompt
+                    st.rerun()
 
     # Render existing messages
     for i, message in enumerate(st.session_state.messages):
         with st.chat_message(message["role"]):
             if "text" in message:
-                st.markdown(message["text"])
-                if message["role"] == "assistant":
-                    # Case 1: Human Judge mode awaiting choice
-                    comp_data = message.get("comparison_data")
-                    if comp_data and isinstance(comp_data, dict) and comp_data.get("is_human_judge") and not message.get("is_overridden", False):
-                        col_ha, col_hb = st.columns(2)
-                        with col_ha:
-                            cand_a_name = comp_data.get("winner_name", "Candidate A")
-                            if st.button(f"🏆 Choose {cand_a_name} as Winner", key=f"human_judge_a_{i}", help="Declare Candidate A as the winning response."):
+                comp_data = message.get("comparison_data") if message["role"] == "assistant" else None
+                has_pair = (
+                    isinstance(comp_data, dict)
+                    and bool(comp_data.get("winner_answer"))
+                    and bool(comp_data.get("loser_answer"))
+                )
+
+                if has_pair:
+                    col_win, col_alt = st.columns(2)
+                    w_name = html.escape(str(comp_data.get("winner_name", "Candidate A")))
+                    w_model = html.escape(str(comp_data.get("winner_model", "")))
+                    l_name = html.escape(str(comp_data.get("loser_name", "Candidate B")))
+                    l_model = html.escape(str(comp_data.get("loser_model", "")))
+                    is_human_mode = bool(comp_data.get("is_human_judge")) and not message.get("is_overridden", False)
+
+                    with col_win:
+                        with st.container(border=True, height=340):
+                            win_tag = f"Candidate A · {w_name}" if is_human_mode else f"🏆 Winner · {w_name}"
+                            model_badge = f' <code style="color:#9ca3af; background:rgba(148,163,184,0.12); padding:2px 6px; border-radius:4px; font-size:0.74rem;">{w_model}</code>' if w_model else ""
+                            st.markdown(f'<span class="np-badge-win">{win_tag}</span>{model_badge}', unsafe_allow_html=True)
+                            st.markdown(comp_data["winner_answer"])
+                        if is_human_mode:
+                            if st.button(f"🏆 Choose {comp_data.get('winner_name', 'Candidate A')} as Winner", key=f"human_judge_a_{i}", use_container_width=True):
                                 swapped_text, new_mem = promote_candidate_as_winner("A", comp_data)
                                 message["text"] = swapped_text
                                 message["memory_text"] = new_mem
@@ -942,11 +1057,17 @@ with chat_tab:
                                 if "history_cache" in st.session_state: del st.session_state["history_cache"]
                                 if "metrics" in st.session_state:
                                     st.session_state.metrics["human_overrides"] = st.session_state.metrics.get("human_overrides", 0) + 1
-                                st.toast(f"✅ {cand_a_name} declared as winner! Memory updated.")
+                                st.toast(f"✅ {comp_data.get('winner_name', 'Candidate A')} declared as winner!")
                                 st.rerun()
-                        with col_hb:
-                            cand_b_name = comp_data.get("loser_name", "Candidate B")
-                            if st.button(f"🏆 Choose {cand_b_name} as Winner", key=f"human_judge_b_{i}", help="Declare Candidate B as the winning response."):
+
+                    with col_alt:
+                        with st.container(border=True, height=340):
+                            alt_tag = f"Candidate B · {l_name}" if is_human_mode else f"🥈 Alternative · {l_name}"
+                            alt_model_badge = f' <code style="color:#9ca3af; background:rgba(148,163,184,0.12); padding:2px 6px; border-radius:4px; font-size:0.74rem;">{l_model}</code>' if l_model else ""
+                            st.markdown(f'<span class="np-badge-alt">{alt_tag}</span>{alt_model_badge}', unsafe_allow_html=True)
+                            st.markdown(comp_data["loser_answer"])
+                        if is_human_mode:
+                            if st.button(f"🏆 Choose {comp_data.get('loser_name', 'Candidate B')} as Winner", key=f"human_judge_b_{i}", use_container_width=True):
                                 swapped_text, new_mem = promote_candidate_as_winner("B", comp_data)
                                 message["text"] = swapped_text
                                 message["memory_text"] = new_mem
@@ -956,54 +1077,53 @@ with chat_tab:
                                 if "history_cache" in st.session_state: del st.session_state["history_cache"]
                                 if "metrics" in st.session_state:
                                     st.session_state.metrics["human_overrides"] = st.session_state.metrics.get("human_overrides", 0) + 1
-                                st.toast(f"✅ {cand_b_name} declared as winner! Memory updated.")
+                                st.toast(f"✅ {comp_data.get('loser_name', 'Candidate B')} declared as winner!")
                                 st.rerun()
-
-                    # Case 2: AI-Judged comparison with Human-in-the-Loop Override ("Disagree with Judge")
-                    elif "### Other Response" in message.get("text", ""):
-                        if message.get("is_overridden", False):
-                            st.caption("✅ *You promoted this response over the judge's evaluation. Vector memory and future context updated.*")
-                        else:
+                        elif not message.get("is_overridden", False):
                             if st.button(
-                                "🔄 Promote this response as winner",
+                                "🔄 Promote as Winner",
                                 key=f"promote_btn_{i}",
-                                help="Override the judge and promote the alternative response as the winner in memory and context."
+                                use_container_width=True,
+                                help="Override the judge and promote this alternative response as the winner in memory.",
                             ):
-                                comp_data = message.get("comparison_data")
                                 swapped_text, new_mem = swap_comparison_response(message["text"], comp_data)
                                 message["text"] = swapped_text
                                 message["memory_text"] = new_mem
                                 message["audio_bytes"] = None
                                 message["is_overridden"] = True
-                                if comp_data and isinstance(comp_data, dict):
-                                    message["comparison_data"] = {
-                                        **comp_data,
-                                        "display": swapped_text,
-                                        "memory_text": new_mem,
-                                        "winner_name": comp_data.get("loser_name"),
-                                        "winner_model": comp_data.get("loser_model"),
-                                        "winner_answer": comp_data.get("loser_answer"),
-                                        "loser_name": comp_data.get("winner_name"),
-                                        "loser_model": comp_data.get("winner_model"),
-                                        "loser_answer": comp_data.get("winner_answer"),
-                                    }
-
-                                # Update long-term Qdrant vector memory
+                                message["comparison_data"] = {
+                                    **comp_data,
+                                    "display": swapped_text,
+                                    "memory_text": new_mem,
+                                    "winner_name": comp_data.get("loser_name"),
+                                    "winner_model": comp_data.get("loser_model"),
+                                    "winner_answer": comp_data.get("loser_answer"),
+                                    "loser_name": comp_data.get("winner_name"),
+                                    "loser_model": comp_data.get("winner_model"),
+                                    "loser_answer": comp_data.get("winner_answer"),
+                                }
                                 save_memory(role="assistant", content=new_mem, session_id=SESSION_ID)
                                 if "history_cache" in st.session_state:
                                     del st.session_state["history_cache"]
-
-                                # Update telemetry / metrics
                                 if "metrics" in st.session_state:
-                                    if "human_overrides" not in st.session_state.metrics:
-                                        st.session_state.metrics["human_overrides"] = 0
-                                    st.session_state.metrics["human_overrides"] += 1
+                                    st.session_state.metrics["human_overrides"] = st.session_state.metrics.get("human_overrides", 0) + 1
                                     if "accuracy_feedback" in st.session_state.metrics:
                                         st.session_state.metrics["accuracy_feedback"]["👎"] += 1
-
-                                st.toast("✅ Response promoted to winner! Vector memory & chat context updated.")
+                                st.toast("✅ Response promoted to winner! Vector memory updated.")
                                 st.rerun()
+                        else:
+                            st.caption("✅ *Promoted by human override.*")
 
+                    judge_src = html.escape(str(comp_data.get("judge_source", "Arbitration Judge")))
+                    judge_txt = str(comp_data.get("judgment", "")).strip()
+                    if judge_txt and not is_human_mode:
+                        with st.expander(f"⚖️ Judge Evaluation ({judge_src})", expanded=False):
+                            st.markdown(judge_txt)
+                else:
+                    st.markdown(message["text"])
+
+                if message["role"] == "assistant":
+                    copy_target = comp_data.get("winner_answer", message["text"]) if has_pair else message["text"]
                     c1, c2 = st.columns([1, 4])
                     with c1:
                         audio_bytes = message.get("audio_bytes")
@@ -1012,14 +1132,14 @@ with chat_tab:
                         else:
                             if st.button("🎧 Listen", key=f"listen_btn_{i}"):
                                 with st.spinner("Generating audio..."):
-                                    new_audio = generate_audio_from_text(message["text"])
+                                    new_audio = generate_audio_from_text(copy_target)
                                     if new_audio:
                                         st.session_state.messages[i]["audio_bytes"] = new_audio
                                         st.rerun()
                                     else:
-                                        st.error("Audio failed.")
+                                        st.error("Audio unavailable.")
                     with c2:
-                        create_copy_button(message["text"], button_key=f"text_copy_{i}")
+                        create_copy_button(copy_target, button_key=f"text_copy_{i}")
 
             if "image_bytes" in message:
                 st.image(Image.open(BytesIO(message["image_bytes"])),
@@ -1096,8 +1216,10 @@ with chat_tab:
             return f"```\n{str(d)}\n```"
         return "```json\n" + json.dumps(d, indent=2, default=safe_converter) + "\n```"
 
-    # ── Chat input ────────────────────────────────────────────────
-    if prompt := st.chat_input("Ask a question, request an image, or upload a file..."):
+    # ── Chat input (supports both typed input and starter chips) ──
+    chat_prompt = st.chat_input("Ask a question, request an image, or upload a file...")
+    starter_prompt = st.session_state.pop("pending_prompt", None)
+    if prompt := (chat_prompt or starter_prompt):
         SESSION_ID = st.session_state.session_id
 
         # ════════════════════════════════════════════════════════
