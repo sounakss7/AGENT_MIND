@@ -2,9 +2,18 @@ import streamlit as st
 import streamlit.components.v1 as components
 from PIL import Image
 from io import BytesIO
-from PyPDF2 import PdfReader
-import fitz  # PyMuPDF
-import pytesseract
+try:
+    from PyPDF2 import PdfReader
+except ImportError:
+    PdfReader = None
+try:
+    import fitz  # PyMuPDF
+except ImportError:
+    fitz = None
+try:
+    import pytesseract
+except ImportError:
+    pytesseract = None
 from datetime import datetime, timezone
 import re
 import time
@@ -18,7 +27,10 @@ import html
 from collections import defaultdict
 
 # --- TTS Library ---
-from gtts import gTTS
+try:
+    from gtts import gTTS
+except ImportError:
+    gTTS = None
 
 # --- LangChain Schema for Memory ---
 try:
@@ -61,11 +73,27 @@ from security_guard import (
     wrap_untrusted_data,
     get_secret,
 )
+from backend.config import get_settings
+from backend.database import ChatDatabase
+from backend.auth import (
+    authenticate_account,
+    create_demo_guest_session,
+    register_account,
+)
 
 # =================================================================================
 # PAGE SETUP
 # =================================================================================
 st.set_page_config(page_title="🤖 Neuroplexa AI", page_icon="🧠", layout="wide")
+
+
+@st.cache_resource
+def get_auth_infra():
+    settings = get_settings()
+    db = ChatDatabase(settings.database_url)
+    db.init_schema()
+    return settings, db
+
 
 def is_admin() -> bool:
     """Check if the current environment has administrative privileges enabled."""
@@ -75,13 +103,19 @@ def is_admin() -> bool:
         return False
 
 # =================================================================================
-# SESSION ID — PRIVATE EPHEMERAL DEFAULT (NO URL / IFRAME LEAKS)
+# SESSION ID & AUTH STATE — PRIVATE EPHEMERAL DEFAULT UNTIL SIGNED IN
 # =================================================================================
 if "session_id" not in st.session_state:
     st.session_state.session_id = generate_ephemeral_id()
 
 if "manual_name_set" not in st.session_state:
     st.session_state.manual_name_set = False
+
+if "authenticated_user" not in st.session_state:
+    st.session_state.authenticated_user = None
+
+if "auth_token" not in st.session_state:
+    st.session_state.auth_token = ""
 
 if "auth_attempts" not in st.session_state:
     st.session_state.auth_attempts = 0
@@ -518,6 +552,117 @@ def render_security_tab():
                 st.markdown(f"**Findings:** `{', '.join(str(f) for f in finds)}`")
 
 
+def _activate_auth_session(auth_res: dict) -> None:
+    u = auth_res["user"]
+    st.session_state.authenticated_user = {
+        "user_id": u.user_id,
+        "email": u.email,
+        "name": u.name,
+        "provider": u.provider,
+        "memory_session_id": u.memory_session_id,
+    }
+    st.session_state.auth_token = auth_res["access_token"]
+    st.session_state.auth_attempts = 0
+    st.session_state.display_name = u.name
+    st.session_state.session_id = u.memory_session_id
+    st.session_state.manual_name_set = True
+    for cache_key in ["history_cache", "audit_cache", "audit_cache_my", "audit_cache_all"]:
+        if cache_key in st.session_state:
+            del st.session_state[cache_key]
+    audit_logger.log(u.memory_session_id, "AUTH_SUCCESS", detail=f"User signed in via {u.provider} auth.")
+
+
+def _record_auth_failure(identifier: str, reason: str) -> None:
+    st.session_state.auth_attempts += 1
+    masked = mask_session_id(identifier or "anonymous")
+    if st.session_state.auth_attempts >= 5:
+        st.session_state.auth_lockout_until = time.time() + 60.0
+        audit_logger.log(masked, "AUTH_LOCKOUT", detail="Maximum 5 failed auth attempts reached. Locked out for 60s.")
+        st.error("⛔ Maximum 5 failed attempts reached. Locked out for 60 seconds.")
+    else:
+        left = 5 - st.session_state.auth_attempts
+        audit_logger.log(masked, "AUTH_FAILED", detail=f"{reason} ({left} attempts remaining).")
+        st.error(f"{reason} ({left} attempts remaining)")
+
+
+def render_auth_gate() -> None:
+    settings, db = get_auth_infra()
+    using_supabase = bool(settings.supabase_url and settings.supabase_anon_key)
+
+    with st.sidebar:
+        st.title("🧠 Neuroplexa AI")
+        st.write("Multi-Model Agent with Long-Term Memory")
+        st.info("Sign in or launch Demo Guest mode on the main panel to unlock Chat, Memory, and MoA Arena.")
+        st.caption(f"Auth Provider: `{'Supabase Auth' if using_supabase else 'Local JWT + PBKDF2-SHA256'}`")
+
+    _, center_col, _ = st.columns([0.8, 1.4, 0.8])
+    with center_col:
+        st.markdown("## 🧠 Welcome to Neuroplexa AI")
+        st.caption(
+            "Sign in to persist your encrypted Qdrant memory and Arena history, "
+            "or try the workspace immediately with 1-click Demo Guest access."
+        )
+
+        now = time.time()
+        lockout_time = st.session_state.get("auth_lockout_until", 0.0)
+        is_locked = isinstance(lockout_time, (int, float)) and (now < lockout_time)
+        if is_locked:
+            st.error(f"⛔ Authentication temporarily locked. Retry in {int(lockout_time - now)}s.")
+
+        signin_tab, signup_tab = st.tabs(["🔐 Sign In", "📝 Create Account"])
+
+        with signin_tab:
+            with st.form("signin_form", clear_on_submit=False):
+                si_email = st.text_input("Email", placeholder="sounak@example.com")
+                si_pass = st.text_input("Password", type="password", placeholder="Enter your password")
+                si_submit = st.form_submit_button("Sign In", use_container_width=True, disabled=is_locked, type="primary")
+            if si_submit:
+                try:
+                    res = authenticate_account(si_email, si_pass, settings, db)
+                    _activate_auth_session(res)
+                    st.rerun()
+                except ValueError as err:
+                    _record_auth_failure(si_email, str(err))
+                except Exception as exc:
+                    st.error(f"Authentication service error: {exc}")
+
+        with signup_tab:
+            with st.form("signup_form", clear_on_submit=False):
+                su_name = st.text_input("Full Name", placeholder="Sounak Sarkar")
+                su_email = st.text_input("Email", placeholder="sounak@example.com")
+                su_pass = st.text_input("Password (min 8 chars)", type="password")
+                su_confirm = st.text_input("Confirm Password", type="password")
+                su_submit = st.form_submit_button("Create Account", use_container_width=True, disabled=is_locked, type="primary")
+            if su_submit:
+                if su_pass != su_confirm:
+                    st.error("Passwords do not match.")
+                else:
+                    try:
+                        res = register_account(su_email, su_name, su_pass, settings, db)
+                        if res.get("requires_email_confirmation"):
+                            st.success("Account created! Please check your email to confirm, then sign in.")
+                        else:
+                            _activate_auth_session(res)
+                            st.rerun()
+                    except ValueError as err:
+                        st.error(str(err))
+                    except Exception as exc:
+                        st.error(f"Registration error: {exc}")
+
+        st.markdown("---")
+        if st.button("🚀 Continue as Demo Guest (1-Click)", use_container_width=True):
+            res = create_demo_guest_session(settings, db)
+            _activate_auth_session(res)
+            st.rerun()
+        st.caption("Demo Guest isolates your session memory automatically and requires no signup.")
+
+
+if st.session_state.authenticated_user is None:
+    render_auth_gate()
+    st.stop()
+
+SESSION_ID = st.session_state.session_id
+
 # =================================================================================
 # SIDEBAR
 # =================================================================================
@@ -525,95 +670,39 @@ with st.sidebar:
     st.title("🧠 Neuroplexa AI")
     st.write("Multi-Model Agent with Long-Term Memory")
 
-    # ── Identity ──────────────────────────────────────────────────
-    st.markdown("### 👤 Your Memory Identity")
-    st.caption("Same name + PIN = same memories on ANY device.")
+    # ── Authenticated Account Panel ───────────────────────────────
+    cur_user = st.session_state.authenticated_user
+    provider_label = {
+        "local": "JWT Account",
+        "supabase": "Supabase Auth",
+        "guest": "Demo Guest",
+    }.get(cur_user.get("provider", "local"), "Authenticated")
 
-    now = time.time()
-    lockout_time = st.session_state.get("auth_lockout_until", 0.0) if hasattr(st.session_state, "get") else 0.0
-    is_locked = (now < lockout_time) if isinstance(lockout_time, (int, float)) else False
-    if is_locked:
-        remaining = int(lockout_time - now)
-        st.error(f"⛔ Too many failed attempts. Locked out for {remaining}s.")
-
-    name_input = st.text_input(
-        "Enter your name:",
-        placeholder="e.g. sounak",
-        value="" if not st.session_state.manual_name_set else st.session_state.get("display_name", ""),
-        key="name_input_field",
-    )
-    pin_input = st.text_input(
-        "PIN (min 6 chars):",
-        placeholder="e.g. 123456",
-        type="password",
-        key="pin_input_field",
-        max_chars=32,
-        help="A PIN (min 6 chars) is combined with your name and pepper to derive your encrypted account ID.",
-    )
-
-    col_set, col_reset = st.columns(2)
-    with col_set:
-        if st.button("✅ Set Identity", use_container_width=True, disabled=is_locked):
-            if is_locked:
-                st.error("Authentication locked. Please wait for cooldown to expire.")
-            elif not name_input.strip():
-                st.session_state.auth_attempts += 1
-                if st.session_state.auth_attempts >= 5:
-                    st.session_state.auth_lockout_until = time.time() + 60.0
-                    audit_logger.log(mask_session_id(name_input.strip() or "anonymous"), "AUTH_LOCKOUT", detail="Maximum 5 auth attempts reached. Locked out for 60 seconds.")
-                    st.error("⛔ Maximum 5 attempts reached. Locked out for 60 seconds.")
-                else:
-                    audit_logger.log(mask_session_id(name_input.strip() or "anonymous"), "AUTH_FAILED", detail="Auth attempted with empty name.")
-                    st.warning("Please enter your name first.")
-            elif len(pin_input.strip()) < 6:
-                st.session_state.auth_attempts += 1
-                if st.session_state.auth_attempts >= 5:
-                    st.session_state.auth_lockout_until = time.time() + 60.0
-                    audit_logger.log(mask_session_id(name_input.strip() or "anonymous"), "AUTH_LOCKOUT", detail="Maximum 5 auth attempts reached. Locked out for 60 seconds.")
-                    st.error("⛔ Maximum 5 attempts reached. Locked out for 60 seconds.")
-                else:
-                    remaining_attempts = 5 - st.session_state.auth_attempts
-                    audit_logger.log(mask_session_id(name_input.strip() or "anonymous"), "AUTH_FAILED", detail=f"Short PIN attempted ({remaining_attempts} attempts left).")
-                    st.warning(f"PIN must be at least 6 characters. ({remaining_attempts} attempts left)")
-            else:
-                try:
-                    clean = make_session_id(name_input.strip(), pin_input.strip())
-                    st.session_state.auth_attempts   = 0
-                    st.session_state.display_name    = name_input.strip()
-                    st.session_state.session_id      = clean
-                    st.session_state.manual_name_set = True
-                    for cache_key in ["history_cache", "audit_cache", "audit_cache_my", "audit_cache_all"]:
-                        if cache_key in st.session_state:
-                            del st.session_state[cache_key]
-                    SESSION_ID = clean
-                    audit_logger.log(SESSION_ID, "AUTH_SUCCESS", detail="Account session ID derived and set.")
-                    st.success("🔐 Secure account identity verified and set.")
-                    st.rerun()
-                except ValueError as ve:
-                    st.session_state.auth_attempts += 1
-                    if st.session_state.auth_attempts >= 5:
-                        st.session_state.auth_lockout_until = time.time() + 60.0
-                        audit_logger.log(mask_session_id(name_input.strip() or "anonymous"), "AUTH_LOCKOUT", detail="Maximum 5 auth attempts reached. Locked out for 60 seconds.")
-                        st.error("⛔ Maximum 5 attempts reached. Locked out for 60 seconds.")
-                    else:
-                        audit_logger.log(mask_session_id(name_input.strip() or "anonymous"), "AUTH_FAILED", detail=str(ve))
-                        st.error(str(ve))
-
-    with col_reset:
-        if st.button("🔄 Reset ID", use_container_width=True):
-            st.session_state.manual_name_set = False
-            st.session_state.display_name    = ""
-            st.session_state.auth_attempts   = 0
-            st.session_state.session_id      = generate_ephemeral_id()
-            for cache_key in ["history_cache", "audit_cache", "audit_cache_my", "audit_cache_all"]:
-                if cache_key in st.session_state:
-                    del st.session_state[cache_key]
-            SESSION_ID = st.session_state.session_id
-            st.rerun()
+    st.markdown("### 👤 Signed-In Account")
+    st.markdown(f"**{html.escape(cur_user.get('name', 'User'))}** · `{provider_label}`")
+    if cur_user.get("provider") != "guest":
+        st.caption(f"✉️ {cur_user.get('email', '')}")
+    else:
+        st.caption("Temporary session — sign up to persist long-term memory across logins.")
 
     mem_count = get_memory_count(SESSION_ID)
     st.metric("🧠 Memories stored", mem_count)
     st.caption(f"🔑 Memory ID: `{mask_session_id(SESSION_ID)}`")
+
+    if st.button("🚪 Sign Out", use_container_width=True):
+        audit_logger.log(SESSION_ID, "AUTH_LOGOUT", detail="User signed out cleanly.")
+        st.session_state.authenticated_user = None
+        st.session_state.auth_token = ""
+        st.session_state.manual_name_set = False
+        st.session_state.display_name = ""
+        st.session_state.auth_attempts = 0
+        st.session_state.messages = []
+        st.session_state.trajectory = []
+        st.session_state.session_id = generate_ephemeral_id()
+        for cache_key in ["history_cache", "audit_cache", "audit_cache_my", "audit_cache_all"]:
+            if cache_key in st.session_state:
+                del st.session_state[cache_key]
+        st.rerun()
 
     # ── Arena Models (Mixture-of-Agents) ─────────────────────────
     st.markdown("---")
@@ -689,7 +778,7 @@ with st.sidebar:
         "Routing Engine",
         routing_options,
         index=0,
-        help="Self-Routing executes deterministic regex & intent classification in <0.1ms without external LLM network calls or quota consumption."
+        help="Rule-based regex pre-router with negative-constraint guards (p50 ~0.014ms, 92.2% accuracy on 90-query eval set). Avoids external router LLM calls."
     )
     routing_map = {
         "⚡ Self-Routing Engine (Local, <1ms)": "self",
@@ -780,8 +869,8 @@ with st.sidebar:
         "Check the 📜 History tab to browse all your past conversations!",
         "Use 🔍 Search in History to find any past message instantly.",
         "Click ↩️ Reload in History to continue any past conversation.",
-        "Type your name + PIN for maximum memory security!",
-        "Same name + PIN on phone + laptop = same AI memory everywhere.",
+        "Sign in with your account to sync long-term memory across devices!",
+        "Try Demo Guest mode or create an account to persist your Qdrant history.",
         "Check 🔒 Security tab to see your threat audit log.",
     ]))
 

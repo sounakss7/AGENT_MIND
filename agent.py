@@ -1238,9 +1238,9 @@ def call_web_search_tool(state: AgentState, tavily_api_key: str, google_api_key:
 
 class SelfRouter:
     """
-    High-performance, deterministic Self-Routing Engine.
-    Executes intent classification in pure Python (<0.1ms), eliminating external
-    LLM network latency (1-2s saved) and preventing Gemini API quota exhaustion.
+    Rule-based regex pre-router with negative-constraint guards.
+    Runs locally (p50 ~0.014ms) to avoid external router LLM network latency
+    and API quota usage for common tool intents, with LLM fallback available.
     """
 
     # Direct slash commands

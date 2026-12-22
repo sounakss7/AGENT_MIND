@@ -1,0 +1,35 @@
+{
+  "corpus": [
+    {"id": "mem_01", "session": "user_sounak", "text": "User is building AGENT_MIND (Neuroplexa AI), a multi-agent LangGraph workspace using Qdrant Cloud and Groq."},
+    {"id": "mem_02", "session": "user_sounak", "text": "User filed Indian Patent Application 202631059925 at the Kolkata IPO office for multi-model routing and vector security."},
+    {"id": "mem_03", "session": "user_sounak", "text": "Deployment preference: migrating frontend UI from Streamlit to Next.js on Vercel with a FastAPI backend on Render."},
+    {"id": "mem_04", "session": "user_sounak", "text": "Bug note: sentence-transformers >= 2.7.0 requires torchvision on Streamlit Community Cloud Linux containers."},
+    {"id": "mem_05", "session": "user_sounak", "text": "Security requirement: Credit card redaction must run Luhn mod-10 checksum validation before masking."},
+    {"id": "mem_06", "session": "user_sounak", "text": "User prefers Python 3.12 with pytest-mock for CI unit tests without installing heavy ML dependencies."},
+    {"id": "mem_07", "session": "user_sounak", "text": "Groq models migrated from deprecated llama-3.3-70b-versatile to openai/gpt-oss-120b and openai/gpt-oss-20b."},
+    {"id": "mem_08", "session": "user_sounak", "text": "Primary impartial Arena judge uses Mistral open-mistral-7b with fallback to Google Gemini and deterministic rubric."},
+    {"id": "mem_09", "session": "user_sounak", "text": "OCR pipeline uses PyMuPDF fitz for text-layer extraction, falling back to Tesseract pytesseract at 200 DPI with SHA-256 caching."},
+    {"id": "mem_10", "session": "user_sounak", "text": "Qdrant collection agent_mind_memory uses 384-dimensional normalized cosine embeddings from all-MiniLM-L6-v2."},
+    {"id": "mem_11", "session": "user_sounak", "text": "User is graduating with a B.Tech in CSE (AI & ML) in 2026 from Dr. Sudhir Chandra Sur Institute of Technology, Kolkata."},
+    {"id": "mem_12", "session": "user_sounak", "text": "Database plan: keep Qdrant strictly for RAG/semantic retrieval and add Supabase PostgreSQL for relational chat threads."},
+    {"id": "mem_13", "session": "other_user",  "text": "User prefers Rust and Actix-web microservices deployed on AWS ECS with DynamoDB."},
+    {"id": "mem_14", "session": "other_user",  "text": "Financial report Q3 revenue reached 4.2M USD across European SaaS enterprise accounts."}
+  ],
+  "queries": [
+    {"query": "What is my Indian patent application number?", "relevant_id": "mem_02", "session": "user_sounak", "type": "direct_fact"},
+    {"query": "Which deployment platforms did I choose for Next.js and FastAPI?", "relevant_id": "mem_03", "session": "user_sounak", "type": "direct_fact"},
+    {"query": "Why did Streamlit Community Cloud crash with sentence-transformers?", "relevant_id": "mem_04", "session": "user_sounak", "type": "troubleshooting"},
+    {"query": "How do we avoid false positives when redacting 16-digit numbers?", "relevant_id": "mem_05", "session": "user_sounak", "type": "paraphrase"},
+    {"query": "Which Groq production models replaced llama-3.3-70b-versatile?", "relevant_id": "mem_07", "session": "user_sounak", "type": "direct_fact"},
+    {"query": "What embedding model dimension does agent_mind_memory use?", "relevant_id": "mem_10", "session": "user_sounak", "type": "direct_fact"},
+    {"query": "How does the PDF scanner handle scanned images and duplicate files?", "relevant_id": "mem_09", "session": "user_sounak", "type": "paraphrase"},
+    {"query": "Which model judges the Arena responses by default?", "relevant_id": "mem_08", "session": "user_sounak", "type": "direct_fact"},
+    {"query": "Where am I pursuing my B.Tech degree?", "relevant_id": "mem_11", "session": "user_sounak", "type": "direct_fact"},
+    {"query": "Which SQL database should store structured user chat threads?", "relevant_id": "mem_12", "session": "user_sounak", "type": "paraphrase"},
+    {"query": "How do CI tests run fast without torch or qdrant installed?", "relevant_id": "mem_06", "session": "user_sounak", "type": "paraphrase"},
+    {"query": "What framework orchestrates the multi-agent workflow?", "relevant_id": "mem_01", "session": "user_sounak", "type": "paraphrase"},
+    {"query": "What was the Q3 European SaaS revenue?", "relevant_id": null, "session": "user_sounak", "type": "cross_tenant_isolation"},
+    {"query": "What is my favorite pizza topping and weekend hobby?", "relevant_id": null, "session": "user_sounak", "type": "unanswerable_oov"},
+    {"query": "Recommend a Kubernetes Ingress controller for bare metal.", "relevant_id": null, "session": "user_sounak", "type": "unanswerable_oov"}
+  ]
+}
