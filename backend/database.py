@@ -46,7 +46,11 @@ class ChatDatabase:
                 import psycopg  # type: ignore
                 from psycopg.rows import dict_row  # type: ignore
 
-                conn = psycopg.connect(self.database_url, row_factory=dict_row)
+                conn = psycopg.connect(
+                    self.database_url,
+                    row_factory=dict_row,
+                    prepare_threshold=None,
+                )
             except ImportError:
                 import psycopg2  # type: ignore
                 import psycopg2.extras  # type: ignore
@@ -149,10 +153,30 @@ class ChatDatabase:
                 created_at TEXT NOT NULL
             )
             """,
+            "CREATE INDEX IF NOT EXISTS idx_chat_threads_user_updated ON chat_threads (user_id, updated_at)",
+            "CREATE INDEX IF NOT EXISTS idx_messages_thread_created ON messages (thread_id, created_at)",
+            "CREATE INDEX IF NOT EXISTS idx_arena_votes_user ON arena_votes (user_id, message_id)",
+        ]
+        postgres_hardening = [
+            "ALTER TABLE users ENABLE ROW LEVEL SECURITY",
+            "ALTER TABLE chat_threads ENABLE ROW LEVEL SECURITY",
+            "ALTER TABLE messages ENABLE ROW LEVEL SECURITY",
+            "ALTER TABLE arena_votes ENABLE ROW LEVEL SECURITY",
+            """
+            DO $$
+            BEGIN
+                REVOKE ALL ON TABLE users, chat_threads, messages, arena_votes FROM anon, authenticated;
+            EXCEPTION WHEN undefined_object THEN
+                NULL;
+            END $$;
+            """,
         ]
         with self._connect() as conn:
             for stmt in ddl_statements:
                 self._execute(conn, stmt)
+            if self.is_postgres:
+                for stmt in postgres_hardening:
+                    self._execute(conn, stmt)
 
     def ping(self) -> bool:
         try:

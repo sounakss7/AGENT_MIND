@@ -79,6 +79,9 @@ from backend.auth import (
     authenticate_account,
     create_demo_guest_session,
     register_account,
+    resend_signup_otp,
+    send_email_otp,
+    verify_email_otp,
 )
 
 # =================================================================================
@@ -90,6 +93,23 @@ st.set_page_config(page_title="🤖 Neuroplexa AI", page_icon="🧠", layout="wi
 @st.cache_resource
 def get_auth_infra():
     settings = get_settings()
+    # On Streamlit Community Cloud, secrets live in st.secrets rather than local .env/files
+    settings.supabase_url = settings.supabase_url or get_secret("SUPABASE_URL")
+    settings.supabase_anon_key = (
+        settings.supabase_anon_key
+        or get_secret("SUPABASE_ANON_KEY")
+        or get_secret("SUPABASE_PUBLISHABLE_KEY")
+    )
+    settings.supabase_jwt_secret = settings.supabase_jwt_secret or get_secret("SUPABASE_JWT_SECRET")
+    db_secret = get_secret("DATABASE_URL")
+    if db_secret:
+        settings.database_url = db_secret
+    pepper_secret = get_secret("AUTH_PEPPER")
+    if pepper_secret:
+        settings.auth_pepper = pepper_secret
+    jwt_secret = get_secret("JWT_SECRET_KEY")
+    if jwt_secret:
+        settings.jwt_secret_key = jwt_secret
     db = ChatDatabase(settings.database_url)
     db.init_schema()
     return settings, db
@@ -645,6 +665,11 @@ def render_security_tab():
                 st.markdown(f"**Findings:** `{', '.join(str(f) for f in finds)}`")
 
 
+def _clear_pending_otp() -> None:
+    for key in ["pending_otp_email", "pending_otp_mode", "pending_otp_notice"]:
+        st.session_state.pop(key, None)
+
+
 def _activate_auth_session(auth_res: dict) -> None:
     u = auth_res["user"]
     st.session_state.authenticated_user = {
@@ -659,6 +684,7 @@ def _activate_auth_session(auth_res: dict) -> None:
     st.session_state.display_name = u.name
     st.session_state.session_id = u.memory_session_id
     st.session_state.manual_name_set = True
+    _clear_pending_otp()
     for cache_key in ["history_cache", "audit_cache", "audit_cache_my", "audit_cache_all"]:
         if cache_key in st.session_state:
             del st.session_state[cache_key]
@@ -686,7 +712,7 @@ def render_auth_gate() -> None:
         st.markdown('<div class="np-brand-title" style="font-size:1.5rem;">🧠 Neuroplexa AI</div>', unsafe_allow_html=True)
         st.caption("Multi-Model Agentic Workspace")
         st.info("Sign in or use 1-Click Demo Guest on the right to start chatting.")
-        st.caption(f"Auth Mode: `{'Supabase Auth' if using_supabase else 'Local JWT + PBKDF2-SHA256'}`")
+        st.caption(f"Auth Mode: `{'Supabase Auth (Email OTP)' if using_supabase else 'Local JWT + PBKDF2-SHA256'}`")
 
     _, center_col, _ = st.columns([0.65, 1.7, 0.65])
     with center_col:
@@ -712,49 +738,137 @@ def render_auth_gate() -> None:
         if is_locked:
             st.error(f"⛔ Authentication temporarily locked. Retry in {int(lockout_time - now)}s.")
 
-        with st.container(border=True):
-            signin_tab, signup_tab = st.tabs(["🔐 Sign In", "📝 Create Account"])
+        pending_email = st.session_state.get("pending_otp_email", "")
+        pending_mode = st.session_state.get("pending_otp_mode", "signup")
+        pending_notice = st.session_state.get("pending_otp_notice", "")
 
-            with signin_tab:
-                with st.form("signin_form", clear_on_submit=False, border=False):
-                    si_email = st.text_input("Email Address", placeholder="sounak@example.com")
-                    si_pass = st.text_input("Password", type="password", placeholder="Enter your password")
-                    si_submit = st.form_submit_button("Sign In", use_container_width=True, disabled=is_locked, type="primary")
-                if si_submit:
+        with st.container(border=True):
+            if pending_email and using_supabase:
+                st.markdown("#### 📩 Verify Your Email Code")
+                if pending_notice:
+                    st.success(pending_notice)
+                st.info(f"Enter the verification code sent to **{pending_email}**.")
+
+                with st.form("verify_otp_form", clear_on_submit=False, border=False):
+                    otp_code = st.text_input("Verification Code (OTP)", placeholder="e.g. 123456", max_chars=16)
+                    otp_submit = st.form_submit_button(
+                        "✅ Verify Code & Sign In",
+                        use_container_width=True,
+                        disabled=is_locked,
+                        type="primary",
+                    )
+                if otp_submit:
                     try:
-                        res = authenticate_account(si_email, si_pass, settings, db)
+                        res = verify_email_otp(pending_email, otp_code, settings, db, otp_type=pending_mode)
                         _activate_auth_session(res)
                         st.rerun()
                     except ValueError as err:
-                        _record_auth_failure(si_email, str(err))
+                        _record_auth_failure(pending_email, str(err))
                     except Exception as exc:
-                        st.error(f"Authentication service error: {exc}")
+                        st.error(f"Verification service error: {exc}")
 
-            with signup_tab:
-                with st.form("signup_form", clear_on_submit=False, border=False):
-                    su_name = st.text_input("Full Name", placeholder="Sounak Sarkar")
-                    su_email = st.text_input("Email Address", placeholder="sounak@example.com")
-                    c_pw1, c_pw2 = st.columns(2)
-                    with c_pw1:
-                        su_pass = st.text_input("Password (8+ chars)", type="password")
-                    with c_pw2:
-                        su_confirm = st.text_input("Confirm Password", type="password")
-                    su_submit = st.form_submit_button("Create Account", use_container_width=True, disabled=is_locked, type="primary")
-                if su_submit:
-                    if su_pass != su_confirm:
-                        st.error("Passwords do not match.")
-                    else:
-                        try:
-                            res = register_account(su_email, su_name, su_pass, settings, db)
-                            if res.get("requires_email_confirmation"):
-                                st.success("Account created! Please check your email to confirm, then sign in.")
-                            else:
-                                _activate_auth_session(res)
+                c_resend, c_back = st.columns(2)
+                with c_resend:
+                    if st.button("🔄 Resend Code", use_container_width=True, disabled=is_locked):
+                        last_ts = float(st.session_state.get("otp_last_sent_ts", 0.0))
+                        wait_s = int(60 - (time.time() - last_ts))
+                        if wait_s > 0:
+                            st.warning(f"Please wait {wait_s}s before requesting another code.")
+                        else:
+                            try:
+                                if pending_mode == "signup":
+                                    resend_signup_otp(pending_email, settings)
+                                else:
+                                    send_email_otp(pending_email, settings, create_user=True)
+                                st.session_state.otp_last_sent_ts = time.time()
+                                st.session_state.pending_otp_notice = f"Fresh code sent to {pending_email}!"
                                 st.rerun()
+                            except ValueError as err:
+                                st.error(str(err))
+                            except Exception as exc:
+                                st.error(f"Resend error: {exc}")
+                with c_back:
+                    if st.button("⬅️ Change Email", use_container_width=True):
+                        _clear_pending_otp()
+                        st.rerun()
+            else:
+                signin_tab, signup_tab, otp_tab = st.tabs(["🔐 Sign In", "📝 Create Account", "🔢 Email OTP"])
+
+                with signin_tab:
+                    with st.form("signin_form", clear_on_submit=False, border=False):
+                        si_email = st.text_input("Email Address", placeholder="sounak@example.com")
+                        si_pass = st.text_input("Password", type="password", placeholder="Enter your password")
+                        si_submit = st.form_submit_button("Sign In", use_container_width=True, disabled=is_locked, type="primary")
+                    if si_submit:
+                        try:
+                            res = authenticate_account(si_email, si_pass, settings, db)
+                            _activate_auth_session(res)
+                            st.rerun()
                         except ValueError as err:
-                            st.error(str(err))
+                            err_msg = str(err)
+                            if using_supabase and ("not confirmed" in err_msg.lower() or "confirm your email" in err_msg.lower()):
+                                st.session_state.pending_otp_email = si_email.strip().lower()
+                                st.session_state.pending_otp_mode = "signup"
+                                st.session_state.pending_otp_notice = "Your email isn't verified yet. Enter your OTP or click Resend Code."
+                                st.rerun()
+                            _record_auth_failure(si_email, err_msg)
                         except Exception as exc:
-                            st.error(f"Registration error: {exc}")
+                            st.error(f"Authentication service error: {exc}")
+
+                with signup_tab:
+                    with st.form("signup_form", clear_on_submit=False, border=False):
+                        su_name = st.text_input("Full Name", placeholder="Sounak Sarkar")
+                        su_email = st.text_input("Email Address", placeholder="sounak@example.com")
+                        c_pw1, c_pw2 = st.columns(2)
+                        with c_pw1:
+                            su_pass = st.text_input("Password (8+ chars)", type="password")
+                        with c_pw2:
+                            su_confirm = st.text_input("Confirm Password", type="password")
+                        su_submit = st.form_submit_button("Create Account", use_container_width=True, disabled=is_locked, type="primary")
+                    if su_submit:
+                        if su_pass != su_confirm:
+                            st.error("Passwords do not match.")
+                        else:
+                            try:
+                                res = register_account(su_email, su_name, su_pass, settings, db)
+                                if res.get("requires_email_confirmation"):
+                                    st.session_state.pending_otp_email = su_email.strip().lower()
+                                    st.session_state.pending_otp_mode = "signup"
+                                    st.session_state.otp_last_sent_ts = time.time()
+                                    st.session_state.pending_otp_notice = "Account created! Check your inbox for the verification code."
+                                    st.rerun()
+                                else:
+                                    _activate_auth_session(res)
+                                    st.rerun()
+                            except ValueError as err:
+                                st.error(str(err))
+                            except Exception as exc:
+                                st.error(f"Registration error: {exc}")
+
+                with otp_tab:
+                    if not using_supabase:
+                        st.info("Passwordless Email OTP activates automatically when Supabase Auth credentials are configured.")
+                    else:
+                        with st.form("send_otp_form", clear_on_submit=False, border=False):
+                            otp_email = st.text_input("Email Address", placeholder="sounak@example.com", key="otp_login_email")
+                            otp_req_btn = st.form_submit_button(
+                                "📩 Send 6-Digit Login Code",
+                                use_container_width=True,
+                                disabled=is_locked,
+                                type="primary",
+                            )
+                        if otp_req_btn:
+                            try:
+                                send_email_otp(otp_email, settings, create_user=True)
+                                st.session_state.pending_otp_email = otp_email.strip().lower()
+                                st.session_state.pending_otp_mode = "email"
+                                st.session_state.otp_last_sent_ts = time.time()
+                                st.session_state.pending_otp_notice = "6-digit code sent! Check your inbox."
+                                st.rerun()
+                            except ValueError as err:
+                                st.error(str(err))
+                            except Exception as exc:
+                                st.error(f"OTP service error: {exc}")
 
         if st.button("🚀 Continue as Demo Guest (1-Click)", use_container_width=True):
             res = create_demo_guest_session(settings, db)

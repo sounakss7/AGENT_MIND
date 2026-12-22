@@ -17,6 +17,13 @@ from typing import List
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(REPO_ROOT / ".env", override=False)
+except Exception:
+    pass
+
 
 def _load_toml_secrets() -> dict:
     secrets_path = REPO_ROOT / ".streamlit" / "secrets.toml"
@@ -59,7 +66,9 @@ class Settings:
     jwt_expire_minutes: int = field(default_factory=lambda: int(_cfg("JWT_EXPIRE_MINUTES", "1440")))
     supabase_jwt_secret: str = field(default_factory=lambda: _cfg("SUPABASE_JWT_SECRET", ""))
     supabase_url: str = field(default_factory=lambda: _cfg("SUPABASE_URL", ""))
-    supabase_anon_key: str = field(default_factory=lambda: _cfg("SUPABASE_ANON_KEY", ""))
+    supabase_anon_key: str = field(
+        default_factory=lambda: _cfg("SUPABASE_ANON_KEY") or _cfg("SUPABASE_PUBLISHABLE_KEY", "")
+    )
     auth_pepper: str = field(default_factory=lambda: _cfg("AUTH_PEPPER", "agent-mind-dev-pepper"))
 
     # Rate Limiting

@@ -9,6 +9,7 @@ pandas
 python-dotenv
 requests
 Pillow
+psycopg[binary]
 
 # --- Document Processing & Speech ---
 gTTS

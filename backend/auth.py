@@ -148,9 +148,31 @@ def derive_memory_session_id(user_id: str, pepper: str) -> str:
     return hmac.new(pepper.encode("utf-8"), f"uid:{user_id}".encode("utf-8"), hashlib.sha256).hexdigest()
 
 
+def _verify_supabase_user_token(token: str, settings: Settings) -> Optional[Dict[str, Any]]:
+    """Verify a Supabase access token (HS256, ES256, or RS256) against /auth/v1/user."""
+    if not _supabase_auth_configured(settings):
+        return None
+    import requests
+
+    url = f"{settings.supabase_url.rstrip('/')}/auth/v1/user"
+    headers = {
+        "apikey": settings.supabase_anon_key,
+        "Authorization": f"Bearer {token}",
+    }
+    try:
+        resp = requests.get(url, headers=headers, timeout=10)
+    except Exception:
+        return None
+    if resp.status_code != 200:
+        return None
+    return resp.json() if resp.content else None
+
+
 def verify_bearer_token(token: str, settings: Settings, db: Any) -> AuthUser:
-    # 1. Try native backend JWT first
     auth_exc_cls = (HTTPException, AuthTokenError) if (_HAS_FASTAPI and HTTPException is not None) else (AuthTokenError,)
+    last_err: Exception = _unauthorized("Invalid authentication token")
+
+    # 1. Try native backend HS256 JWT first
     try:
         payload = decode_hs256_jwt(token, settings.jwt_secret_key)
         uid = str(payload["sub"])
@@ -164,24 +186,49 @@ def verify_bearer_token(token: str, settings: Settings, db: Any) -> AuthUser:
             provider=user.get("provider", "local"),
             memory_session_id=derive_memory_session_id(user["id"], settings.auth_pepper),
         )
-    except auth_exc_cls:
-        if not settings.supabase_jwt_secret:
+    except auth_exc_cls as exc:
+        last_err = exc
+        if not settings.supabase_jwt_secret and not _supabase_auth_configured(settings):
             raise
 
-    # 2. Optional Supabase Auth JWT verification
-    payload = decode_hs256_jwt(token, settings.supabase_jwt_secret)
-    uid = str(payload["sub"])
-    email = str(payload.get("email", ""))
-    meta = payload.get("user_metadata") or {}
-    name = str(meta.get("full_name") or meta.get("name") or (email.split("@")[0] if email else "Supabase User"))
-    user = db.upsert_external_user(user_id=uid, email=email, name=name, provider="supabase")
-    return AuthUser(
-        user_id=user["id"],
-        email=user["email"],
-        name=user["name"],
-        provider="supabase",
-        memory_session_id=derive_memory_session_id(user["id"], settings.auth_pepper),
-    )
+    # 2. Optional legacy Supabase HS256 JWT verification
+    if settings.supabase_jwt_secret:
+        try:
+            payload = decode_hs256_jwt(token, settings.supabase_jwt_secret)
+            uid = str(payload["sub"])
+            email = str(payload.get("email", ""))
+            meta = payload.get("user_metadata") or {}
+            name = str(meta.get("full_name") or meta.get("name") or (email.split("@")[0] if email else "Supabase User"))
+            user = db.upsert_external_user(user_id=uid, email=email, name=name, provider="supabase")
+            return AuthUser(
+                user_id=user["id"],
+                email=user["email"],
+                name=user["name"],
+                provider="supabase",
+                memory_session_id=derive_memory_session_id(user["id"], settings.auth_pepper),
+            )
+        except auth_exc_cls as exc:
+            last_err = exc
+            if not _supabase_auth_configured(settings):
+                raise
+
+    # 3. Supabase Auth REST /auth/v1/user verification (supports ES256/RS256 & session revocation)
+    supa_user = _verify_supabase_user_token(token, settings)
+    if supa_user and supa_user.get("id"):
+        uid = str(supa_user["id"])
+        email = str(supa_user.get("email", ""))
+        meta = supa_user.get("user_metadata") or {}
+        name = str(meta.get("full_name") or meta.get("name") or (email.split("@")[0] if email else "Supabase User"))
+        user = db.upsert_external_user(user_id=uid, email=email, name=name, provider="supabase")
+        return AuthUser(
+            user_id=user["id"],
+            email=user["email"],
+            name=user["name"],
+            provider="supabase",
+            memory_session_id=derive_memory_session_id(user["id"], settings.auth_pepper),
+        )
+
+    raise last_err
 
 
 if _HAS_FASTAPI:
@@ -247,19 +294,12 @@ def register_account(
             "signup",
             {"email": clean_email, "password": password, "data": {"full_name": clean_name}},
         )
-        supa_user = res.get("user") or {}
+        supa_user = res.get("user") or (res if res.get("id") else {})
         uid = str(supa_user.get("id") or f"supa_{secrets.token_hex(8)}")
         user = db.upsert_external_user(user_id=uid, email=clean_email, name=clean_name, provider="supabase")
-        access_token = res.get("access_token") or create_access_token(
-            user_id=user["id"],
-            email=user["email"],
-            name=user["name"],
-            secret_key=settings.jwt_secret_key,
-            expires_minutes=settings.jwt_expire_minutes,
-            provider="supabase",
-        )
+        supa_token = str(res.get("access_token") or "")
         return {
-            "access_token": access_token,
+            "access_token": supa_token,
             "user": AuthUser(
                 user_id=user["id"],
                 email=user["email"],
@@ -267,7 +307,7 @@ def register_account(
                 provider="supabase",
                 memory_session_id=derive_memory_session_id(user["id"], settings.auth_pepper),
             ),
-            "requires_email_confirmation": not bool(res.get("access_token")),
+            "requires_email_confirmation": not bool(supa_token),
         }
 
     if db.get_user_by_email(clean_email):
@@ -396,4 +436,94 @@ def create_demo_guest_session(settings: Settings, db: Any) -> Dict[str, Any]:
             memory_session_id=derive_memory_session_id(user["id"], settings.auth_pepper),
         ),
     }
+
+
+def _validate_email_address(email: str) -> str:
+    clean = email.strip().lower()
+    if "@" not in clean or "." not in clean.split("@")[-1]:
+        raise ValueError("Please enter a valid email address.")
+    return clean
+
+
+def send_email_otp(email: str, settings: Settings, create_user: bool = True) -> None:
+    """Send a 6-digit Email OTP / magic-link email via Supabase Auth /auth/v1/otp."""
+    clean_email = _validate_email_address(email)
+    if not _supabase_auth_configured(settings):
+        raise ValueError("Email OTP requires Supabase Auth configuration.")
+    _supabase_auth_request(
+        settings,
+        "otp",
+        {"email": clean_email, "create_user": create_user},
+    )
+
+
+def resend_signup_otp(email: str, settings: Settings) -> None:
+    """Resend signup confirmation OTP / email via Supabase Auth /auth/v1/resend."""
+    clean_email = _validate_email_address(email)
+    if not _supabase_auth_configured(settings):
+        raise ValueError("Email OTP requires Supabase Auth configuration.")
+    _supabase_auth_request(
+        settings,
+        "resend",
+        {"type": "signup", "email": clean_email},
+    )
+
+
+def verify_email_otp(
+    email: str,
+    token: str,
+    settings: Settings,
+    db: Any,
+    otp_type: str = "email",
+) -> Dict[str, Any]:
+    """Verify a 6-digit Email OTP code via Supabase /auth/v1/verify and activate user session."""
+    clean_email = _validate_email_address(email)
+    clean_token = token.strip().replace(" ", "").replace("-", "")
+    if len(clean_token) < 6:
+        raise ValueError("Please enter the 6-digit verification code from your email.")
+    if not _supabase_auth_configured(settings):
+        raise ValueError("Email OTP requires Supabase Auth configuration.")
+
+    db.init_schema()
+    candidate_types = ["signup", "email"] if otp_type == "signup" else ["email", "signup"]
+    res: Optional[Dict[str, Any]] = None
+    last_err: Optional[ValueError] = None
+    for t in candidate_types:
+        try:
+            res = _supabase_auth_request(
+                settings,
+                "verify",
+                {"email": clean_email, "token": clean_token, "type": t},
+            )
+            break
+        except ValueError as exc:
+            last_err = exc
+
+    if res is None:
+        raise last_err or ValueError("Invalid or expired verification code.")
+
+    supa_user = res.get("user") or {}
+    uid = str(supa_user.get("id") or clean_email)
+    meta = supa_user.get("user_metadata") or {}
+    name = str(meta.get("full_name") or meta.get("name") or clean_email.split("@")[0])
+    user = db.upsert_external_user(user_id=uid, email=clean_email, name=name, provider="supabase")
+    access_token = res.get("access_token") or create_access_token(
+        user_id=user["id"],
+        email=user["email"],
+        name=user["name"],
+        secret_key=settings.jwt_secret_key,
+        expires_minutes=settings.jwt_expire_minutes,
+        provider="supabase",
+    )
+    return {
+        "access_token": access_token,
+        "user": AuthUser(
+            user_id=user["id"],
+            email=user["email"],
+            name=user["name"],
+            provider="supabase",
+            memory_session_id=derive_memory_session_id(user["id"], settings.auth_pepper),
+        ),
+    }
+
 

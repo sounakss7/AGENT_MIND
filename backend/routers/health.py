@@ -30,6 +30,8 @@ def health_check(request: Request) -> HealthResponse:
         version=settings.app_version,
         database=f"{db_kind}:{'up' if db_ok else 'down'}",
         rate_limiter=limiter.backend_name,
-        supabase_auth_enabled=bool(settings.supabase_jwt_secret),
+        supabase_auth_enabled=bool(
+            settings.supabase_jwt_secret or (settings.supabase_url and settings.supabase_anon_key)
+        ),
         qdrant_configured=bool(settings.qdrant_url and settings.qdrant_api_key),
     )

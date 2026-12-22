@@ -30,6 +30,8 @@ def api_client(tmp_path: Path):
         database_url=f"sqlite:///{db_file}",
         jwt_secret_key="test-jwt-secret-key-for-unit-tests",
         supabase_jwt_secret="test-supabase-jwt-secret-for-oauth",
+        supabase_url="",
+        supabase_anon_key="",
         auth_pepper="test-pepper",
         rate_limit_requests=25,
         rate_limit_window_seconds=60,
@@ -184,6 +186,8 @@ def test_rate_limiter_enforces_429(tmp_path: Path):
     settings = Settings(
         database_url=f"sqlite:///{tmp_path / 'rl.db'}",
         jwt_secret_key="rl-secret",
+        supabase_url="",
+        supabase_anon_key="",
         rate_limit_requests=3,
         rate_limit_window_seconds=60,
     )
@@ -222,6 +226,8 @@ def test_unified_auth_helpers_local_and_supabase(tmp_path: Path):
     settings = Settings(
         database_url=f"sqlite:///{tmp_path / 'ui_auth.db'}",
         jwt_secret_key="ui-jwt-secret",
+        supabase_url="",
+        supabase_anon_key="",
         auth_pepper="ui-pepper",
     )
     db = ChatDatabase(settings.database_url)
@@ -236,4 +242,112 @@ def test_unified_auth_helpers_local_and_supabase(tmp_path: Path):
     guest = create_demo_guest_session(settings, db)
     assert guest["user"].provider == "guest"
     assert guest["user"].memory_session_id != signed_in["user"].memory_session_id
+
+
+def test_supabase_signup_confirmation_and_user_endpoint_verification(tmp_path: Path):
+    from unittest.mock import MagicMock
+
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'supa_auth.db'}",
+        jwt_secret_key="local-secret",
+        supabase_url="https://example.supabase.co",
+        supabase_anon_key="sb_publishable_test_key",
+        auth_pepper="supa-pepper",
+    )
+    app = create_app(settings)
+
+    mock_signup_resp = MagicMock()
+    mock_signup_resp.status_code = 200
+    mock_signup_resp.content = b'{"id": "uuid-from-supabase-top-level", "email": "new@example.com"}'
+    mock_signup_resp.json.return_value = {"id": "uuid-from-supabase-top-level", "email": "new@example.com"}
+
+    mock_user_resp = MagicMock()
+    mock_user_resp.status_code = 200
+    mock_user_resp.content = b'{"id": "uuid-from-supabase-top-level"}'
+    mock_user_resp.json.return_value = {
+        "id": "uuid-from-supabase-top-level",
+        "email": "new@example.com",
+        "user_metadata": {"full_name": "Sounak"},
+    }
+
+    with TestClient(app) as client:
+        with patch("requests.post", return_value=mock_signup_resp):
+            reg = client.post(
+                "/api/v1/auth/register",
+                json={"email": "new@example.com", "name": "Sounak", "password": "StrongPass123!"},
+            )
+            assert reg.status_code == 201, reg.text
+            assert reg.json()["user"]["user_id"] == "uuid-from-supabase-top-level"
+            assert reg.json()["access_token"] == ""
+
+        with patch("requests.get", return_value=mock_user_resp):
+            me = client.get("/api/v1/auth/me", headers={"Authorization": "Bearer es256.supabase.jwt"})
+            assert me.status_code == 200, me.text
+            assert me.json()["user_id"] == "uuid-from-supabase-top-level"
+            assert me.json()["provider"] == "supabase"
+
+        health = client.get("/health")
+        assert health.status_code == 200
+        assert health.json()["supabase_auth_enabled"] is True
+
+
+def test_supabase_email_otp_send_resend_and_verify(tmp_path: Path):
+    from unittest.mock import MagicMock
+
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'otp_auth.db'}",
+        jwt_secret_key="local-secret",
+        supabase_url="https://example.supabase.co",
+        supabase_anon_key="sb_publishable_test_key",
+        auth_pepper="otp-pepper",
+    )
+    app = create_app(settings)
+
+    ok_empty = MagicMock()
+    ok_empty.status_code = 200
+    ok_empty.content = b"{}"
+    ok_empty.json.return_value = {}
+
+    fail_first_type = MagicMock()
+    fail_first_type.status_code = 403
+    fail_first_type.content = b'{"msg": "Token has expired or is invalid"}'
+    fail_first_type.json.return_value = {"msg": "Token has expired or is invalid"}
+
+    verify_ok = MagicMock()
+    verify_ok.status_code = 200
+    verify_ok.content = b'{"access_token": "supa-otp-jwt"}'
+    verify_ok.json.return_value = {
+        "access_token": "supa-otp-jwt",
+        "user": {
+            "id": "otp-user-uuid-123",
+            "email": "otp@example.com",
+            "user_metadata": {"full_name": "OTP User"},
+        },
+    }
+
+    with TestClient(app) as client:
+        with patch("requests.post", return_value=ok_empty) as m_post:
+            s = client.post("/api/v1/auth/otp/send", json={"email": "otp@example.com", "create_user": True})
+            assert s.status_code == 200, s.text
+            assert m_post.call_args.args[0].endswith("/auth/v1/otp")
+
+            r = client.post("/api/v1/auth/otp/resend", json={"email": "otp@example.com"})
+            assert r.status_code == 200, r.text
+            assert m_post.call_args.args[0].endswith("/auth/v1/resend")
+
+        # Verify fallback from "signup" -> "email" succeeds smoothly when GoTrue expects unified "email"
+        with patch("requests.post", side_effect=[fail_first_type, verify_ok]) as m_ver:
+            v = client.post(
+                "/api/v1/auth/otp/verify",
+                json={"email": "otp@example.com", "token": "123 456", "otp_type": "signup"},
+            )
+            assert v.status_code == 200, v.text
+            body = v.json()
+            assert body["access_token"] == "supa-otp-jwt"
+            assert body["user"]["user_id"] == "otp-user-uuid-123"
+            assert body["user"]["provider"] == "supabase"
+            assert m_ver.call_count == 2
+            assert m_ver.call_args_list[0].kwargs["json"]["token"] == "123456"
+
+
 

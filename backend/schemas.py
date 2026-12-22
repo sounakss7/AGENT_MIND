@@ -109,3 +109,24 @@ class HealthResponse(BaseModel):
     rate_limiter: str
     supabase_auth_enabled: bool
     qdrant_configured: bool
+
+
+class OtpSendRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=254)
+    create_user: bool = True
+
+
+class OtpResendRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=254)
+
+
+class OtpVerifyRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=254)
+    token: str = Field(..., min_length=6, max_length=64)
+    otp_type: Literal["email", "signup"] = "email"
+
+
+class MessageResponse(BaseModel):
+    status: str
+    message: str
+
