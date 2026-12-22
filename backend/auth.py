@@ -20,13 +20,38 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
-from fastapi import Depends, HTTPException, Request, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+try:
+    from fastapi import Depends, HTTPException, Request, status
+    from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+    _HAS_FASTAPI = True
+    _bearer_scheme = HTTPBearer(auto_error=False)
+except ImportError:
+    Depends = None  # type: ignore
+    HTTPException = None  # type: ignore
+    Request = Any  # type: ignore
+    status = None  # type: ignore
+    HTTPAuthorizationCredentials = Any  # type: ignore
+    _HAS_FASTAPI = False
+    _bearer_scheme = None
 
 from backend.config import Settings
 
 PBKDF2_ITERATIONS = 210_000
-_bearer_scheme = HTTPBearer(auto_error=False)
+
+
+class AuthTokenError(Exception):
+    """Fallback exception when FastAPI is absent (e.g., Streamlit-only runtime)."""
+
+
+def _unauthorized(detail: str) -> Exception:
+    if _HAS_FASTAPI and HTTPException is not None and status is not None:
+        return HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=detail,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return AuthTokenError(detail)
 
 
 @dataclass
@@ -114,17 +139,9 @@ def decode_hs256_jwt(token: str, secret_key: str) -> Dict[str, Any]:
             raise ValueError("Missing subject claim")
         return payload
     except ValueError as e:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=str(e),
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise _unauthorized(str(e))
     except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid authentication token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise _unauthorized("Invalid authentication token")
 
 
 def derive_memory_session_id(user_id: str, pepper: str) -> str:
@@ -133,12 +150,13 @@ def derive_memory_session_id(user_id: str, pepper: str) -> str:
 
 def verify_bearer_token(token: str, settings: Settings, db: Any) -> AuthUser:
     # 1. Try native backend JWT first
+    auth_exc_cls = (HTTPException, AuthTokenError) if (_HAS_FASTAPI and HTTPException is not None) else (AuthTokenError,)
     try:
         payload = decode_hs256_jwt(token, settings.jwt_secret_key)
         uid = str(payload["sub"])
         user = db.get_user_by_id(uid)
         if not user:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User no longer exists")
+            raise _unauthorized("User no longer exists")
         return AuthUser(
             user_id=user["id"],
             email=user["email"],
@@ -146,7 +164,7 @@ def verify_bearer_token(token: str, settings: Settings, db: Any) -> AuthUser:
             provider=user.get("provider", "local"),
             memory_session_id=derive_memory_session_id(user["id"], settings.auth_pepper),
         )
-    except HTTPException:
+    except auth_exc_cls:
         if not settings.supabase_jwt_secret:
             raise
 
@@ -166,19 +184,19 @@ def verify_bearer_token(token: str, settings: Settings, db: Any) -> AuthUser:
     )
 
 
-def get_current_user(
-    request: Request,
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer_scheme),
-) -> AuthUser:
-    if credentials is None or credentials.scheme.lower() != "bearer":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing Bearer authentication token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    settings: Settings = request.app.state.settings
-    db = request.app.state.db
-    return verify_bearer_token(credentials.credentials, settings, db)
+if _HAS_FASTAPI:
+    def get_current_user(
+        request: Request,
+        credentials: Optional[HTTPAuthorizationCredentials] = Depends(_bearer_scheme),
+    ) -> AuthUser:
+        if credentials is None or credentials.scheme.lower() != "bearer":
+            raise _unauthorized("Missing Bearer authentication token")
+        settings: Settings = request.app.state.settings
+        db = request.app.state.db
+        return verify_bearer_token(credentials.credentials, settings, db)
+else:
+    def get_current_user(*args: Any, **kwargs: Any) -> AuthUser:  # pragma: no cover
+        raise ImportError("FastAPI is required to use get_current_user dependency.")
 
 
 def _supabase_auth_configured(settings: Settings) -> bool:
