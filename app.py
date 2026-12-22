@@ -183,10 +183,13 @@ def create_copy_button(text_to_copy: str, button_key: str):
     # Embed text safely via json.dumps and escape </script> to prevent script termination / XSS
     safe_json = json.dumps(text_to_copy).replace("</script>", "<\\/script>").replace("</Script>", "<\\/Script>")
     html_code = f"""
+        <html><body style="margin:0;padding:0;background:transparent;overflow:hidden;display:flex;align-items:center;height:40px;">
         <button id="{button_id}" style="
-            background: rgba(99, 102, 241, 0.14); border: 1px solid rgba(99, 102, 241, 0.45);
-            color: #c7d2fe; padding: 6px 14px; border-radius: 8px; cursor: pointer;
-            font-size: 12px; font-weight: 500; font-family: Inter, system-ui, sans-serif;
+            height: 38px; padding: 0 16px; border-radius: 10px; cursor: pointer;
+            background: rgba(17, 24, 39, 0.9); border: 1px solid rgba(148, 163, 184, 0.28);
+            color: #e2e8f0; font-size: 13.5px; font-weight: 500;
+            font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif;
+            display: inline-flex; align-items: center; gap: 6px;
             transition: all 0.15s ease;">
             📋 Copy Response
         </button>
@@ -195,18 +198,26 @@ def create_copy_button(text_to_copy: str, button_key: str):
                 const copyText = {safe_json};
                 const btn = document.getElementById("{button_id}");
                 if (btn) {{
+                    btn.addEventListener("mouseenter", function() {{
+                        if (!btn.dataset.copied) btn.style.borderColor = "rgba(99, 102, 241, 0.75)";
+                    }});
+                    btn.addEventListener("mouseleave", function() {{
+                        if (!btn.dataset.copied) btn.style.borderColor = "rgba(148, 163, 184, 0.28)";
+                    }});
                     btn.addEventListener("click", function() {{
                         navigator.clipboard.writeText(copyText).then(function() {{
                             const originalText = btn.innerHTML;
+                            btn.dataset.copied = "1";
                             btn.innerHTML = '✓ Copied';
                             btn.style.borderColor = "#10b981";
                             btn.style.background = "rgba(16, 185, 129, 0.18)";
                             btn.style.color = "#6ee7b7";
                             setTimeout(function() {{
+                                delete btn.dataset.copied;
                                 btn.innerHTML = originalText;
-                                btn.style.borderColor = "rgba(99, 102, 241, 0.45)";
-                                btn.style.background = "rgba(99, 102, 241, 0.14)";
-                                btn.style.color = "#c7d2fe";
+                                btn.style.borderColor = "rgba(148, 163, 184, 0.28)";
+                                btn.style.background = "rgba(17, 24, 39, 0.9)";
+                                btn.style.color = "#e2e8f0";
                             }}, 2000);
                         }}, function(err) {{
                             console.error('Could not copy text: ', err);
@@ -214,7 +225,7 @@ def create_copy_button(text_to_copy: str, button_key: str):
                     }});
                 }}
             }})();
-        </script>"""
+        </script></body></html>"""
     try:
         import streamlit.components.v1 as components
         components.html(html_code, height=40)
@@ -237,49 +248,127 @@ def set_animated_fluid_background():
         .stApp {
             background-color: #0b0f19;
             background-image:
-                radial-gradient(circle at 18% 12%, rgba(99, 102, 241, 0.14), transparent 42%),
-                radial-gradient(circle at 84% 84%, rgba(16, 185, 129, 0.09), transparent 44%);
+                radial-gradient(circle at 15% 10%, rgba(99, 102, 241, 0.14), transparent 40%),
+                radial-gradient(circle at 86% 85%, rgba(16, 185, 129, 0.08), transparent 42%);
             color: #f3f4f6;
         }
-        /* Hide default Streamlit deploy button & clutter */
+        /* Comfortable centered workspace width & clean top breathing room */
+        [data-testid="stMainBlockContainer"], .block-container {
+            max-width: 1080px !important;
+            padding-top: 2.1rem !important;
+            padding-bottom: 3rem !important;
+            padding-left: 1.75rem !important;
+            padding-right: 1.75rem !important;
+        }
+        /* Hide default Streamlit deploy button & footer chrome */
         #MainMenu, footer, [data-testid="stAppDeployButton"] {
             visibility: hidden;
         }
         [data-testid="stHeader"] {
             background: transparent;
         }
+        /* Custom dark scrollbars */
+        ::-webkit-scrollbar {
+            width: 7px;
+            height: 7px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.4);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.28);
+            border-radius: 999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(99, 102, 241, 0.55);
+        }
         /* Sidebar surface */
         [data-testid="stSidebar"] > div:first-child {
             background: linear-gradient(180deg, #0e1424 0%, #0b0f19 100%);
             border-right: 1px solid rgba(255, 255, 255, 0.07);
+        }
+        /* Segmented Tabs Polish */
+        [data-baseweb="tab-list"] {
+            gap: 6px !important;
+            background: rgba(15, 23, 42, 0.65);
+            border: 1px solid rgba(255, 255, 255, 0.07);
+            border-radius: 12px;
+            padding: 4px 6px;
+            width: fit-content;
+            margin-bottom: 10px;
+        }
+        [data-baseweb="tab"] {
+            border-radius: 8px !important;
+            padding: 6px 14px !important;
+            font-size: 0.86rem !important;
+            font-weight: 500 !important;
+            color: #94a3b8 !important;
+            border-bottom: none !important;
+        }
+        [data-baseweb="tab"][aria-selected="true"] {
+            background: rgba(99, 102, 241, 0.22) !important;
+            color: #e0e7ff !important;
+        }
+        [data-baseweb="tab-highlight"] {
+            display: none !important;
         }
         /* Sleek rounded chat bubbles */
         [data-testid="stChatMessage"], [data-testid="chat-message-container"] {
             background: rgba(17, 24, 39, 0.78);
             backdrop-filter: blur(10px);
             border: 1px solid rgba(255, 255, 255, 0.08);
-            border-radius: 14px;
-            padding: 16px 18px !important;
-            margin-bottom: 12px;
+            border-radius: 16px;
+            padding: 18px 20px !important;
+            margin-bottom: 14px;
+        }
+        /* Crisp code blocks without horizontal clipping */
+        [data-testid="stCode"], pre {
+            background: #090e1a !important;
+            border: 1px solid rgba(148, 163, 184, 0.16) !important;
+            border-radius: 10px !important;
+            overflow-x: auto !important;
+            max-width: 100% !important;
         }
         /* Buttons & Forms */
-        .stButton > button, .stFormSubmitButton > button {
+        .stButton > button, .stFormSubmitButton > button, .stDownloadButton > button {
             border-radius: 10px !important;
             font-weight: 500 !important;
+            min-height: 38px !important;
             transition: transform 0.12s ease, border-color 0.15s ease !important;
         }
         .stButton > button:hover, .stFormSubmitButton > button:hover {
-            border-color: rgba(99, 102, 241, 0.7) !important;
+            border-color: rgba(99, 102, 241, 0.75) !important;
         }
-        /* Hero & Badges */
+        /* Top Workspace Bar */
+        .np-topbar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            background: rgba(17, 24, 39, 0.72);
+            border: 1px solid rgba(99, 102, 241, 0.22);
+            border-radius: 14px;
+            padding: 12px 18px;
+            margin: 4px 0 14px 0;
+        }
         .np-brand-title {
-            font-size: 2.05rem;
+            font-size: 2.0rem;
             font-weight: 700;
             letter-spacing: -0.025em;
             background: linear-gradient(90deg, #ffffff 0%, #a5b4fc 60%, #6ee7b7 100%);
             -webkit-background-clip: text;
             -webkit-text-fill-color: transparent;
             margin-bottom: 4px;
+        }
+        .np-topbar-title {
+            font-size: 1.25rem;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            background: linear-gradient(90deg, #ffffff 0%, #a5b4fc 65%, #6ee7b7 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin: 0;
         }
         .np-pill-row {
             display: flex;
@@ -304,36 +393,79 @@ def set_animated_fluid_background():
             border-radius: 12px;
             padding: 12px 14px;
             margin-bottom: 10px;
+            overflow: hidden;
+        }
+        .np-arena-strip {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding-bottom: 10px;
+            margin-bottom: 10px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .np-arena-group {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
         }
         .np-badge-win {
-            display: inline-block;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
             font-size: 0.78rem;
             font-weight: 600;
-            padding: 3px 10px;
+            padding: 4px 10px;
             border-radius: 999px;
             background: rgba(16, 185, 129, 0.15);
             border: 1px solid rgba(16, 185, 129, 0.45);
             color: #6ee7b7;
-            margin-bottom: 8px;
+            white-space: nowrap;
         }
         .np-badge-alt {
-            display: inline-block;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
             font-size: 0.78rem;
-            font-weight: 600;
-            padding: 3px 10px;
+            font-weight: 500;
+            padding: 4px 10px;
             border-radius: 999px;
             background: rgba(148, 163, 184, 0.14);
-            border: 1px solid rgba(148, 163, 184, 0.35);
+            border: 1px solid rgba(148, 163, 184, 0.32);
             color: #cbd5e1;
-            margin-bottom: 8px;
+            white-space: nowrap;
+        }
+        .np-badge-judge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.76rem;
+            font-weight: 500;
+            padding: 4px 10px;
+            border-radius: 999px;
+            background: rgba(99, 102, 241, 0.14);
+            border: 1px solid rgba(99, 102, 241, 0.35);
+            color: #c7d2fe;
+            white-space: nowrap;
+        }
+        .np-model-code {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.72rem;
+            color: #94a3b8;
+            background: rgba(15, 23, 42, 0.85);
+            border: 1px solid rgba(148, 163, 184, 0.22);
+            padding: 2px 7px;
+            border-radius: 6px;
+            white-space: nowrap;
         }
         .np-judge-banner {
-            background: rgba(99, 102, 241, 0.09);
-            border: 1px solid rgba(99, 102, 241, 0.25);
-            border-radius: 10px;
-            padding: 12px 14px;
-            margin-top: 10px;
-            margin-bottom: 8px;
+            background: rgba(99, 102, 241, 0.08);
+            border: 1px solid rgba(99, 102, 241, 0.24);
+            border-radius: 12px;
+            padding: 14px 16px;
+            margin: 6px 0 8px 0;
         }
         .history-card {
             background: rgba(17, 24, 39, 0.75);
@@ -928,12 +1060,12 @@ with st.sidebar:
     st.markdown(
         f"""
         <div class="np-account-card">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-                <span style="font-weight:600; font-size:0.95rem;">👤 {safe_name}</span>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                <span style="font-weight:600; font-size:0.92rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">👤 {safe_name}</span>
                 <span class="np-pill" style="padding:2px 8px; font-size:0.7rem;">{provider_label}</span>
             </div>
-            <div style="color:#9ca3af; font-size:0.78rem; margin-top:4px;">{safe_sub}</div>
-            <div style="color:#a5b4fc; font-size:0.75rem; margin-top:6px;">
+            <div style="color:#9ca3af; font-size:0.77rem; margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{safe_sub}</div>
+            <div style="color:#a5b4fc; font-size:0.74rem; margin-top:6px;">
                 🧠 Memories: <b>{mem_count}</b> &nbsp;·&nbsp; ID: <code>{mask_session_id(SESSION_ID)}</code>
             </div>
         </div>
@@ -1001,21 +1133,18 @@ with st.sidebar:
     }
 
     with st.expander("⚔️ Arena & Judge Models", expanded=True):
-        col_m1, col_m2 = st.columns(2)
-        with col_m1:
-            contender_a = st.selectbox(
-                "Contender A",
-                contender_options,
-                index=0,
-                help="First candidate model competing in Mixture-of-Agents."
-            )
-        with col_m2:
-            contender_b = st.selectbox(
-                "Contender B",
-                contender_options,
-                index=1,
-                help="Second candidate model competing in Mixture-of-Agents."
-            )
+        contender_a = st.selectbox(
+            "Contender A",
+            contender_options,
+            index=0,
+            help="First candidate model competing in Mixture-of-Agents.",
+        )
+        contender_b = st.selectbox(
+            "Contender B",
+            contender_options,
+            index=1,
+            help="Second candidate model competing in Mixture-of-Agents.",
+        )
         candidate_a_type = model_type_map.get(contender_a, "gemini")
         candidate_b_type = model_type_map.get(contender_b, "groq")
 
@@ -1134,15 +1263,66 @@ with security_tab:
 # =================================================================================
 # CHAT TAB
 # =================================================================================
+def _apply_arena_winner_override(
+    message: dict,
+    swapped_text: str,
+    new_mem: str,
+    session_id: str,
+    toast_msg: str,
+    updated_comp_data: dict | None = None,
+    count_accuracy_downvote: bool = False,
+) -> None:
+    """Persist a human Arena winner selection or override into session state and vector memory."""
+    message["text"] = swapped_text
+    message["memory_text"] = new_mem
+    message["audio_bytes"] = None
+    message["is_overridden"] = True
+    if updated_comp_data is not None:
+        message["comparison_data"] = updated_comp_data
+    save_memory(role="assistant", content=new_mem, session_id=session_id)
+    if "history_cache" in st.session_state:
+        del st.session_state["history_cache"]
+    if "metrics" in st.session_state:
+        st.session_state.metrics["human_overrides"] = st.session_state.metrics.get("human_overrides", 0) + 1
+        if count_accuracy_downvote and "accuracy_feedback" in st.session_state.metrics:
+            st.session_state.metrics["accuracy_feedback"]["👎"] += 1
+    st.toast(toast_msg)
+    st.rerun()
+
+
+def _swap_comparison_payload(comp_data: dict, swapped_text: str, new_mem: str) -> dict:
+    """Return a copy of comp_data with winner and loser slots exchanged."""
+    return {
+        **comp_data,
+        "display": swapped_text,
+        "memory_text": new_mem,
+        "winner_name": comp_data.get("loser_name"),
+        "winner_model": comp_data.get("loser_model"),
+        "winner_answer": comp_data.get("loser_answer"),
+        "loser_name": comp_data.get("winner_name"),
+        "loser_model": comp_data.get("winner_model"),
+        "loser_answer": comp_data.get("winner_answer"),
+    }
+
+
 with chat_tab:
-    st.markdown('<div class="np-brand-title">🧠 Neuroplexa AI Workspace</div>', unsafe_allow_html=True)
-    st.caption(
-        f"Active Contenders: **{contender_a}** vs **{contender_b}** · Judge: **{judge_choice.split(' (')[0]}** · Router: **{routing_choice.split(' (')[0]}**"
+    _esc_ca = html.escape(str(contender_a))
+    _esc_cb = html.escape(str(contender_b))
+    _esc_judge = html.escape(str(judge_choice.split(" (")[0]))
+    _esc_route = html.escape(str(routing_choice.split(" (")[0]))
+    st.markdown(
+        f'<div class="np-topbar">'
+        f'<div class="np-topbar-title">🧠 Neuroplexa AI Workspace</div>'
+        f'<div class="np-arena-group">'
+        f'<span class="np-model-code">⚔️ {_esc_ca} vs {_esc_cb}</span>'
+        f'<span class="np-badge-judge">⚖️ {_esc_judge}</span>'
+        f'<span class="np-model-code">🧭 {_esc_route}</span>'
+        f'</div></div>',
+        unsafe_allow_html=True,
     )
 
     # Empty-state starter prompt chips for 1-click exploration
     if not st.session_state.messages:
-        st.markdown("---")
         st.markdown("#### ✨ Quick-Start Examples")
         st.caption("Click any capability below to run it end-to-end, or type your own prompt at the bottom.")
         starter_cols = st.columns(4)
@@ -1168,115 +1348,188 @@ with chat_tab:
                     and bool(comp_data.get("winner_answer"))
                     and bool(comp_data.get("loser_answer"))
                 )
+                is_human_mode = False
 
                 if has_pair:
-                    col_win, col_alt = st.columns(2)
-                    w_name = html.escape(str(comp_data.get("winner_name", "Candidate A")))
+                    raw_w_name = str(comp_data.get("winner_name", "Candidate A"))
+                    raw_l_name = str(comp_data.get("loser_name", "Candidate B"))
+                    w_name = html.escape(raw_w_name)
                     w_model = html.escape(str(comp_data.get("winner_model", "")))
-                    l_name = html.escape(str(comp_data.get("loser_name", "Candidate B")))
+                    l_name = html.escape(raw_l_name)
                     l_model = html.escape(str(comp_data.get("loser_model", "")))
-                    is_human_mode = bool(comp_data.get("is_human_judge")) and not message.get("is_overridden", False)
-
-                    with col_win:
-                        with st.container(border=True, height=340):
-                            win_tag = f"Candidate A · {w_name}" if is_human_mode else f"🏆 Winner · {w_name}"
-                            model_badge = f' <code style="color:#9ca3af; background:rgba(148,163,184,0.12); padding:2px 6px; border-radius:4px; font-size:0.74rem;">{w_model}</code>' if w_model else ""
-                            st.markdown(f'<span class="np-badge-win">{win_tag}</span>{model_badge}', unsafe_allow_html=True)
-                            st.markdown(comp_data["winner_answer"])
-                        if is_human_mode:
-                            if st.button(f"🏆 Choose {comp_data.get('winner_name', 'Candidate A')} as Winner", key=f"human_judge_a_{i}", use_container_width=True):
-                                swapped_text, new_mem = promote_candidate_as_winner("A", comp_data)
-                                message["text"] = swapped_text
-                                message["memory_text"] = new_mem
-                                message["audio_bytes"] = None
-                                message["is_overridden"] = True
-                                save_memory(role="assistant", content=new_mem, session_id=SESSION_ID)
-                                if "history_cache" in st.session_state: del st.session_state["history_cache"]
-                                if "metrics" in st.session_state:
-                                    st.session_state.metrics["human_overrides"] = st.session_state.metrics.get("human_overrides", 0) + 1
-                                st.toast(f"✅ {comp_data.get('winner_name', 'Candidate A')} declared as winner!")
-                                st.rerun()
-
-                    with col_alt:
-                        with st.container(border=True, height=340):
-                            alt_tag = f"Candidate B · {l_name}" if is_human_mode else f"🥈 Alternative · {l_name}"
-                            alt_model_badge = f' <code style="color:#9ca3af; background:rgba(148,163,184,0.12); padding:2px 6px; border-radius:4px; font-size:0.74rem;">{l_model}</code>' if l_model else ""
-                            st.markdown(f'<span class="np-badge-alt">{alt_tag}</span>{alt_model_badge}', unsafe_allow_html=True)
-                            st.markdown(comp_data["loser_answer"])
-                        if is_human_mode:
-                            if st.button(f"🏆 Choose {comp_data.get('loser_name', 'Candidate B')} as Winner", key=f"human_judge_b_{i}", use_container_width=True):
-                                swapped_text, new_mem = promote_candidate_as_winner("B", comp_data)
-                                message["text"] = swapped_text
-                                message["memory_text"] = new_mem
-                                message["audio_bytes"] = None
-                                message["is_overridden"] = True
-                                save_memory(role="assistant", content=new_mem, session_id=SESSION_ID)
-                                if "history_cache" in st.session_state: del st.session_state["history_cache"]
-                                if "metrics" in st.session_state:
-                                    st.session_state.metrics["human_overrides"] = st.session_state.metrics.get("human_overrides", 0) + 1
-                                st.toast(f"✅ {comp_data.get('loser_name', 'Candidate B')} declared as winner!")
-                                st.rerun()
-                        elif not message.get("is_overridden", False):
-                            if st.button(
-                                "🔄 Promote as Winner",
-                                key=f"promote_btn_{i}",
-                                use_container_width=True,
-                                help="Override the judge and promote this alternative response as the winner in memory.",
-                            ):
-                                swapped_text, new_mem = swap_comparison_response(message["text"], comp_data)
-                                message["text"] = swapped_text
-                                message["memory_text"] = new_mem
-                                message["audio_bytes"] = None
-                                message["is_overridden"] = True
-                                message["comparison_data"] = {
-                                    **comp_data,
-                                    "display": swapped_text,
-                                    "memory_text": new_mem,
-                                    "winner_name": comp_data.get("loser_name"),
-                                    "winner_model": comp_data.get("loser_model"),
-                                    "winner_answer": comp_data.get("loser_answer"),
-                                    "loser_name": comp_data.get("winner_name"),
-                                    "loser_model": comp_data.get("winner_model"),
-                                    "loser_answer": comp_data.get("winner_answer"),
-                                }
-                                save_memory(role="assistant", content=new_mem, session_id=SESSION_ID)
-                                if "history_cache" in st.session_state:
-                                    del st.session_state["history_cache"]
-                                if "metrics" in st.session_state:
-                                    st.session_state.metrics["human_overrides"] = st.session_state.metrics.get("human_overrides", 0) + 1
-                                    if "accuracy_feedback" in st.session_state.metrics:
-                                        st.session_state.metrics["accuracy_feedback"]["👎"] += 1
-                                st.toast("✅ Response promoted to winner! Vector memory updated.")
-                                st.rerun()
-                        else:
-                            st.caption("✅ *Promoted by human override.*")
-
+                    is_overridden = bool(message.get("is_overridden", False))
+                    is_human_mode = bool(comp_data.get("is_human_judge")) and not is_overridden
                     judge_src = html.escape(str(comp_data.get("judge_source", "Arbitration Judge")))
                     judge_txt = str(comp_data.get("judgment", "")).strip()
-                    if judge_txt and not is_human_mode:
-                        with st.expander(f"⚖️ Judge Evaluation ({judge_src})", expanded=False):
-                            st.markdown(judge_txt)
+
+                    w_model_html = f'<span class="np-model-code">{w_model}</span>' if w_model else ""
+                    l_model_html = f'<span class="np-model-code">{l_model}</span>' if l_model else ""
+
+                    if is_human_mode:
+                        st.markdown(
+                            f'<div class="np-arena-strip">'
+                            f'<div class="np-arena-group">'
+                            f'<span class="np-badge-win">Candidate A · {w_name}</span>{w_model_html}'
+                            f'<span style="color:#64748b;font-size:0.78rem;font-weight:600;">vs</span>'
+                            f'<span class="np-badge-alt">Candidate B · {l_name}</span>{l_model_html}'
+                            f'</div>'
+                            f'<span class="np-badge-judge">🧑‍⚖️ Human Judge · Awaiting Your Vote</span>'
+                            f'</div>',
+                            unsafe_allow_html=True,
+                        )
+                        col_win, col_alt = st.columns(2, gap="medium")
+                        with col_win:
+                            st.markdown(
+                                f'<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:0.4rem;">'
+                                f'<span class="np-badge-win">Candidate A · {w_name}</span>{w_model_html}'
+                                f'</div>',
+                                unsafe_allow_html=True,
+                            )
+                            with st.container(border=True, height=340):
+                                st.markdown(comp_data["winner_answer"])
+                            if st.button(f"🏆 Choose {raw_w_name} as Winner", key=f"human_judge_a_{i}", use_container_width=True):
+                                swapped_text, new_mem = promote_candidate_as_winner("A", comp_data)
+                                _apply_arena_winner_override(
+                                    message,
+                                    swapped_text,
+                                    new_mem,
+                                    SESSION_ID,
+                                    toast_msg=f"✅ {raw_w_name} declared as winner!",
+                                    updated_comp_data={**comp_data, "display": swapped_text, "memory_text": new_mem},
+                                )
+
+                        with col_alt:
+                            st.markdown(
+                                f'<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:0.4rem;">'
+                                f'<span class="np-badge-alt">Candidate B · {l_name}</span>{l_model_html}'
+                                f'</div>',
+                                unsafe_allow_html=True,
+                            )
+                            with st.container(border=True, height=340):
+                                st.markdown(comp_data["loser_answer"])
+                            if st.button(f"🏆 Choose {raw_l_name} as Winner", key=f"human_judge_b_{i}", use_container_width=True):
+                                swapped_text, new_mem = promote_candidate_as_winner("B", comp_data)
+                                _apply_arena_winner_override(
+                                    message,
+                                    swapped_text,
+                                    new_mem,
+                                    SESSION_ID,
+                                    toast_msg=f"✅ {raw_l_name} declared as winner!",
+                                    updated_comp_data=_swap_comparison_payload(comp_data, swapped_text, new_mem),
+                                )
+                    else:
+                        override_badge = '<span class="np-badge-win">✅ Human Override</span>' if is_overridden else ""
+                        st.markdown(
+                            f'<div class="np-arena-strip">'
+                            f'<div class="np-arena-group">'
+                            f'<span class="np-badge-win">🏆 Winner · {w_name}</span>{w_model_html}'
+                            f'<span style="color:#64748b;font-size:0.78rem;font-weight:600;">vs</span>'
+                            f'<span class="np-badge-alt">🥈 Runner-up · {l_name}</span>{l_model_html}'
+                            f'</div>'
+                            f'<div class="np-arena-group">{override_badge}<span class="np-badge-judge">⚖️ {judge_src}</span></div>'
+                            f'</div>',
+                            unsafe_allow_html=True,
+                        )
+                        t_win, t_alt, t_judge, t_split = st.tabs([
+                            f"🏆 Winner · {raw_w_name}",
+                            f"🥈 Alternative · {raw_l_name}",
+                            "⚖️ Judge Verdict",
+                            "⚔️ Split View",
+                        ])
+                        with t_win:
+                            with st.container(border=True):
+                                st.markdown(comp_data["winner_answer"])
+                        with t_alt:
+                            with st.container(border=True):
+                                st.markdown(comp_data["loser_answer"])
+                        with t_judge:
+                            if judge_txt:
+                                with st.container(border=True):
+                                    st.markdown(
+                                        f'<div style="display:flex;align-items:center;justify-content:space-between;'
+                                        f'margin-bottom:0.75rem;padding-bottom:0.55rem;border-bottom:1px solid rgba(148,163,184,0.16);">'
+                                        f'<span class="np-badge-judge">⚖️ Judge Evaluation · {judge_src}</span>'
+                                        f'</div>',
+                                        unsafe_allow_html=True,
+                                    )
+                                    st.markdown(judge_txt)
+                            else:
+                                st.caption("No detailed judge evaluation was recorded for this turn.")
+                        with t_split:
+                            col_win, col_alt = st.columns(2, gap="medium")
+                            with col_win:
+                                st.markdown(
+                                    f'<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:0.4rem;">'
+                                    f'<span class="np-badge-win">🏆 Winner · {w_name}</span>{w_model_html}'
+                                    f'</div>',
+                                    unsafe_allow_html=True,
+                                )
+                                with st.container(border=True, height=340):
+                                    st.markdown(comp_data["winner_answer"])
+                            with col_alt:
+                                st.markdown(
+                                    f'<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:0.4rem;">'
+                                    f'<span class="np-badge-alt">🥈 Alternative · {l_name}</span>{l_model_html}'
+                                    f'</div>',
+                                    unsafe_allow_html=True,
+                                )
+                                with st.container(border=True, height=340):
+                                    st.markdown(comp_data["loser_answer"])
                 else:
                     st.markdown(message["text"])
 
                 if message["role"] == "assistant":
                     copy_target = comp_data.get("winner_answer", message["text"]) if has_pair else message["text"]
-                    c1, c2 = st.columns([1, 4])
+                    audio_bytes = message.get("audio_bytes")
+                    if audio_bytes:
+                        st.audio(audio_bytes, format="audio/mp3")
+
+                    if has_pair and not is_human_mode:
+                        c1, c2, c3, _spacer = st.columns([1.05, 1.15, 1.75, 2.05], gap="small")
+                    else:
+                        c1, c2, _spacer = st.columns([1.05, 1.15, 3.8], gap="small")
+                        c3 = None
+
                     with c1:
-                        audio_bytes = message.get("audio_bytes")
-                        if audio_bytes:
-                            st.audio(audio_bytes, format="audio/mp3")
-                        else:
-                            if st.button("🎧 Listen", key=f"listen_btn_{i}"):
-                                with st.spinner("Generating audio..."):
-                                    new_audio = generate_audio_from_text(copy_target)
-                                    if new_audio:
-                                        st.session_state.messages[i]["audio_bytes"] = new_audio
-                                        st.rerun()
-                                    else:
-                                        st.error("Audio unavailable.")
+                        if st.button("🔊 New Audio" if audio_bytes else "🎧 Listen", key=f"listen_btn_{i}", use_container_width=True):
+                            with st.spinner("Generating audio..."):
+                                new_audio = generate_audio_from_text(copy_target)
+                                if new_audio:
+                                    st.session_state.messages[i]["audio_bytes"] = new_audio
+                                    st.rerun()
+                                else:
+                                    st.error("Audio unavailable.")
                     with c2:
                         create_copy_button(copy_target, button_key=f"text_copy_{i}")
+
+                    if c3 is not None:
+                        with c3:
+                            if not message.get("is_overridden", False):
+                                if st.button(
+                                    "🔄 Promote Alternative",
+                                    key=f"promote_btn_{i}",
+                                    use_container_width=True,
+                                    help="Override the judge and promote the alternative response as winner in memory.",
+                                ):
+                                    swapped_text, new_mem = swap_comparison_response(message["text"], comp_data)
+                                    _apply_arena_winner_override(
+                                        message,
+                                        swapped_text,
+                                        new_mem,
+                                        SESSION_ID,
+                                        toast_msg="✅ Alternative response promoted to winner! Vector memory updated.",
+                                        updated_comp_data=_swap_comparison_payload(comp_data, swapped_text, new_mem),
+                                        count_accuracy_downvote=True,
+                                    )
+                            else:
+                                st.markdown(
+                                    '<div style="height:38px;display:flex;align-items:center;padding:0 12px;'
+                                    'border-radius:10px;background:rgba(16,185,129,0.10);'
+                                    'border:1px solid rgba(52,211,153,0.3);color:#34d399;'
+                                    'font-size:0.82rem;font-weight:600;white-space:nowrap;">'
+                                    '✅ Promoted Override</div>',
+                                    unsafe_allow_html=True,
+                                )
 
             if "image_bytes" in message:
                 st.image(Image.open(BytesIO(message["image_bytes"])),
