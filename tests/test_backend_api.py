@@ -410,5 +410,112 @@ def test_custom_smtp_otp_challenge_flow(tmp_path: Path):
             assert login_res.status_code == 200, login_res.text
 
 
+def test_otp_mailer_prefers_smtp_over_resend_sandbox_and_falls_back():
+    from unittest.mock import MagicMock, patch
+    from backend.otp_mailer import (
+        describe_mailer_mode,
+        has_custom_resend_sender,
+        is_resend_sandbox_only,
+        send_otp_email,
+    )
+
+    # 1. Both Gmail SMTP and Resend sandbox configured (even with gmail SMTP_FROM) -> uses SMTP
+    both_sandbox = Settings(
+        smtp_user="sender@gmail.com",
+        smtp_pass="app pass 1234 5678",
+        smtp_from="sender@gmail.com",
+        resend_api_key="re_test_sandbox",
+    )
+    assert has_custom_resend_sender(both_sandbox) is False
+    assert is_resend_sandbox_only(both_sandbox) is False
+    assert describe_mailer_mode(both_sandbox) == "Custom SMTP OTP"
+
+    smtp_calls = []
+
+    def _fake_smtp(to_email, subject, text_body, html_body, cfg):
+        smtp_calls.append(to_email)
+
+    with patch("backend.otp_mailer._send_via_smtp", side_effect=_fake_smtp), patch("requests.post") as m_post:
+        send_otp_email("otheruser@gmail.com", "654321", both_sandbox)
+        assert smtp_calls == ["otheruser@gmail.com"]
+        m_post.assert_not_called()
+
+    # 2. Custom verified domain + Resend 403 -> falls back cleanly to SMTP
+    custom_plus_smtp = Settings(
+        smtp_user="sender@gmail.com",
+        smtp_pass="app-pass-1234",
+        smtp_from="Neuroplexa AI <noreply@neuroplexa.example>",
+        resend_api_key="re_test_custom",
+    )
+    assert has_custom_resend_sender(custom_plus_smtp) is True
+    assert describe_mailer_mode(custom_plus_smtp) == "SMTP + Resend OTP"
+
+    resend_403 = MagicMock()
+    resend_403.status_code = 403
+    resend_403.json.return_value = {"message": "You can only send testing emails to your own email address."}
+
+    smtp_fallback_calls = []
+    with patch("requests.post", return_value=resend_403) as m_post, patch(
+        "backend.otp_mailer._send_via_smtp",
+        side_effect=lambda to_e, *args: smtp_fallback_calls.append(to_e),
+    ):
+        send_otp_email("otheruser@gmail.com", "112233", custom_plus_smtp)
+        assert m_post.call_count == 1
+        assert smtp_fallback_calls == ["otheruser@gmail.com"]
+
+
+def test_otp_mailer_resend_sandbox_403_message():
+    from unittest.mock import MagicMock, patch
+    import pytest
+    from backend.otp_mailer import describe_mailer_mode, is_resend_sandbox_only, send_otp_email
+
+    sandbox_only = Settings(resend_api_key="re_test_only")
+    assert is_resend_sandbox_only(sandbox_only) is True
+    assert describe_mailer_mode(sandbox_only) == "Resend Sandbox OTP"
+
+    resend_403 = MagicMock()
+    resend_403.status_code = 403
+    resend_403.json.return_value = {"message": "You can only send testing emails to your own email address (owner@gmail.com)."}
+
+    with patch("requests.post", return_value=resend_403):
+        with pytest.raises(ValueError) as exc:
+            send_otp_email("different@gmail.com", "998877", sandbox_only)
+        msg = str(exc.value)
+        assert "onboarding@resend.dev" in msg
+        assert "SMTP_USER" in msg
+        assert "SMTP_FROM" in msg
+
+
+def test_failed_otp_delivery_rolls_back_cooldown(tmp_path: Path):
+    from unittest.mock import patch
+    from backend.auth import send_email_otp
+    from backend.database import ChatDatabase
+
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'rollback_otp.db'}",
+        resend_api_key="re_test_only",
+        auth_pepper="test-pepper",
+    )
+    db = ChatDatabase(settings.database_url)
+    db.init_schema()
+
+    # First attempt fails during email send -> challenge must be deleted (no 60s cooldown lock)
+    with patch("backend.auth.send_otp_email", side_effect=ValueError("Resend sandbox blocked")):
+        try:
+            send_email_otp("retry@gmail.com", settings, db=db)
+            assert False, "Expected ValueError"
+        except ValueError as err:
+            assert "Resend sandbox" in str(err)
+
+    assert db.get_otp_challenge("retry@gmail.com", "email") is None
+
+    # Immediate retry succeeds without hitting 60s cooldown error
+    sent = []
+    with patch("backend.auth.send_otp_email", side_effect=lambda to_e, code, cfg, **kw: sent.append((to_e, code))):
+        send_email_otp("retry@gmail.com", settings, db=db)
+    assert len(sent) == 1 and sent[0][0] == "retry@gmail.com"
+
+
+
 
 

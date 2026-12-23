@@ -303,15 +303,23 @@ def register_account(
                 },
             )
             supa_uid = str(res.get("id") or f"supa_{secrets.token_hex(8)}")
+            try:
+                _issue_custom_otp_challenge(
+                    email=clean_email,
+                    purpose="signup",
+                    settings=settings,
+                    db=db,
+                    external_user_id=supa_uid,
+                    name=clean_name,
+                )
+            except Exception:
+                if res.get("id"):
+                    try:
+                        _supabase_admin_request(settings, "DELETE", f"users/{supa_uid}")
+                    except Exception:
+                        pass
+                raise
             user = db.upsert_external_user(user_id=supa_uid, email=clean_email, name=clean_name, provider="supabase")
-            _issue_custom_otp_challenge(
-                email=clean_email,
-                purpose="signup",
-                settings=settings,
-                db=db,
-                external_user_id=user["id"],
-                name=clean_name,
-            )
             return {
                 "access_token": "",
                 "user": AuthUser(
@@ -566,7 +574,11 @@ def _issue_custom_otp_challenge(
         name=name,
         password_hash=password_hash,
     )
-    send_otp_email(email, code, settings, app_name=getattr(settings, "app_name", "Neuroplexa AI").split("(")[0].strip())
+    try:
+        send_otp_email(email, code, settings, app_name=getattr(settings, "app_name", "Neuroplexa AI").split("(")[0].strip())
+    except Exception:
+        db.delete_otp_challenge(email, purpose)
+        raise
 
 
 def _verify_custom_otp_challenge(

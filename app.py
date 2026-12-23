@@ -83,7 +83,7 @@ from backend.auth import (
     send_email_otp,
     verify_email_otp,
 )
-from backend.otp_mailer import mailer_configured
+from backend.otp_mailer import describe_mailer_mode, is_resend_sandbox_only, mailer_configured
 
 # =================================================================================
 # PAGE SETUP
@@ -853,11 +853,13 @@ def render_auth_gate() -> None:
     settings, db = get_auth_infra()
     using_supabase = bool(settings.supabase_url and settings.supabase_anon_key)
     using_mailer = mailer_configured(settings)
+    mailer_label = describe_mailer_mode(settings) or "Custom SMTP OTP"
+    sandbox_resend_only = is_resend_sandbox_only(settings)
     otp_ready = using_supabase or using_mailer
     if using_supabase and using_mailer:
-        mode_label = "Supabase Auth + Custom SMTP OTP"
+        mode_label = f"Supabase Auth + {mailer_label}"
     elif using_mailer:
-        mode_label = "Custom SMTP OTP + Local DB"
+        mode_label = f"{mailer_label} + Local DB"
     elif using_supabase:
         mode_label = "Supabase Auth (Email OTP)"
     else:
@@ -1024,6 +1026,11 @@ def render_auth_gate() -> None:
                                 st.error(str(err))
                             except Exception as exc:
                                 st.error(f"OTP service error: {exc}")
+                        if sandbox_resend_only:
+                            st.caption(
+                                "ℹ️ Resend sandbox (`onboarding@resend.dev`) only emails the Resend account owner. "
+                                "Configure `SMTP_USER` + `SMTP_PASS` (Gmail App Password) or a verified `SMTP_FROM` domain for external emails, or use Demo Guest below."
+                            )
 
         if st.button("🚀 Continue as Demo Guest (1-Click)", use_container_width=True):
             res = create_demo_guest_session(settings, db)

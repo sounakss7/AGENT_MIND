@@ -12,28 +12,105 @@ import html
 import smtplib
 import ssl
 from email.message import EmailMessage
-from typing import TYPE_CHECKING
+from email.utils import parseaddr
+from typing import TYPE_CHECKING, Callable
 
 if TYPE_CHECKING:
     from backend.config import Settings
+
+_FREE_WEBMAIL_DOMAINS = frozenset({
+    "gmail.com",
+    "googlemail.com",
+    "yahoo.com",
+    "ymail.com",
+    "outlook.com",
+    "hotmail.com",
+    "live.com",
+    "msn.com",
+    "icloud.com",
+    "me.com",
+    "proton.me",
+    "protonmail.com",
+})
+
+_SMTP_HOST_BY_DOMAIN = {
+    "gmail.com": "smtp.gmail.com",
+    "googlemail.com": "smtp.gmail.com",
+    "outlook.com": "smtp-mail.outlook.com",
+    "hotmail.com": "smtp-mail.outlook.com",
+    "live.com": "smtp-mail.outlook.com",
+    "msn.com": "smtp-mail.outlook.com",
+    "yahoo.com": "smtp.mail.yahoo.com",
+    "ymail.com": "smtp.mail.yahoo.com",
+    "zoho.com": "smtp.zoho.com",
+}
+
+
+def _extract_email_domain(address: str) -> str:
+    _, email_addr = parseaddr((address or "").strip())
+    if "@" not in email_addr:
+        return ""
+    return email_addr.split("@", 1)[1].strip().lower()
 
 
 def _resolve_smtp_host(settings: "Settings") -> str:
     host = (getattr(settings, "smtp_host", "") or "").strip()
     if host:
         return host
-    user = (getattr(settings, "smtp_user", "") or "").strip().lower()
-    if user.endswith(("@gmail.com", "@googlemail.com")):
-        return "smtp.gmail.com"
+    domain = _extract_email_domain(getattr(settings, "smtp_user", "") or "")
+    return _SMTP_HOST_BY_DOMAIN.get(domain, "")
+
+
+def _resolve_smtp_port(settings: "Settings", smtp_host: str) -> int:
+    raw_port = int(getattr(settings, "smtp_port", 465) or 0)
+    host_l = smtp_host.strip().lower()
+    if raw_port <= 0:
+        return 587 if any(k in host_l for k in ("outlook", "office365", "brevo", "sendgrid")) else 465
+    if raw_port == 465 and any(k in host_l for k in ("smtp-mail.outlook.com", "smtp.office365.com")):
+        return 587
+    return raw_port
+
+
+def smtp_configured(settings: "Settings") -> bool:
+    smtp_user = (getattr(settings, "smtp_user", "") or "").strip()
+    smtp_pass = (getattr(settings, "smtp_pass", "") or "").strip()
+    return bool(smtp_user and smtp_pass and _resolve_smtp_host(settings))
+
+
+def resend_configured(settings: "Settings") -> bool:
+    return bool((getattr(settings, "resend_api_key", "") or "").strip())
+
+
+def has_custom_resend_sender(settings: "Settings") -> bool:
+    """Return True if SMTP_FROM uses a non-sandbox, non-webmail domain suitable for Resend."""
+    smtp_from = (getattr(settings, "smtp_from", "") or "").strip()
+    domain = _extract_email_domain(smtp_from)
+    if not domain:
+        return False
+    if domain == "resend.dev" or domain.endswith(".resend.dev"):
+        return False
+    return domain not in _FREE_WEBMAIL_DOMAINS
+
+
+def is_resend_sandbox_only(settings: "Settings") -> bool:
+    """Return True when only Resend's single-recipient sandbox sender is configured."""
+    return resend_configured(settings) and not smtp_configured(settings) and not has_custom_resend_sender(settings)
+
+
+def describe_mailer_mode(settings: "Settings") -> str:
+    has_smtp = smtp_configured(settings)
+    has_resend = resend_configured(settings)
+    if has_smtp and has_resend:
+        return "SMTP + Resend OTP" if has_custom_resend_sender(settings) else "Custom SMTP OTP"
+    if has_smtp:
+        return "Custom SMTP OTP"
+    if has_resend:
+        return "Resend Domain OTP" if has_custom_resend_sender(settings) else "Resend Sandbox OTP"
     return ""
 
 
 def mailer_configured(settings: "Settings") -> bool:
-    if (getattr(settings, "resend_api_key", "") or "").strip():
-        return True
-    smtp_user = (getattr(settings, "smtp_user", "") or "").strip()
-    smtp_pass = (getattr(settings, "smtp_pass", "") or "").strip()
-    return bool(smtp_user and smtp_pass and _resolve_smtp_host(settings))
+    return resend_configured(settings) or smtp_configured(settings)
 
 
 def _build_otp_bodies(code: str, app_name: str) -> tuple[str, str, str]:
@@ -61,19 +138,23 @@ def _build_otp_bodies(code: str, app_name: str) -> tuple[str, str, str]:
     return subject, text_body, html_body
 
 
-def send_otp_email(
+def _send_via_resend(
     to_email: str,
-    code: str,
+    subject: str,
+    text_body: str,
+    html_body: str,
     settings: "Settings",
-    app_name: str = "Neuroplexa AI",
+    app_name: str,
 ) -> None:
-    subject, text_body, html_body = _build_otp_bodies(code, app_name)
+    import requests
 
     resend_key = (getattr(settings, "resend_api_key", "") or "").strip()
-    if resend_key:
-        import requests
-
-        sender = (getattr(settings, "smtp_from", "") or "").strip() or f"{app_name} <onboarding@resend.dev>"
+    sender = (
+        (getattr(settings, "smtp_from", "") or "").strip()
+        if has_custom_resend_sender(settings)
+        else f"{app_name} <onboarding@resend.dev>"
+    )
+    try:
         resp = requests.post(
             "https://api.resend.com/emails",
             headers={
@@ -89,12 +170,42 @@ def send_otp_email(
             },
             timeout=12,
         )
-        if resp.status_code >= 400:
-            raise ValueError(f"Email delivery error (Resend HTTP {resp.status_code}). Verify RESEND_API_KEY and sender domain.")
-        return
+    except Exception as exc:
+        raise ValueError(f"Could not reach Resend email service ({type(exc).__name__}).") from exc
 
+    if resp.status_code >= 400:
+        err_detail = ""
+        try:
+            err_detail = str((resp.json() or {}).get("message", "")).strip()
+        except Exception:
+            err_detail = ""
+
+        detail_l = err_detail.lower()
+        if resp.status_code == 403 and (
+            "testing emails" in detail_l
+            or "only send" in detail_l
+            or "verify a domain" in detail_l
+            or "not verified" in detail_l
+            or not has_custom_resend_sender(settings)
+        ):
+            raise ValueError(
+                "Resend sandbox (onboarding@resend.dev) can only deliver to your own Resend account email, "
+                "not external addresses. To send OTPs to any email, add Gmail/Brevo SMTP "
+                "(SMTP_USER + SMTP_PASS App Password) or verify a custom sender domain in Resend (SMTP_FROM)."
+            )
+        suffix = f": {err_detail}" if err_detail else ". Verify RESEND_API_KEY and sender domain."
+        raise ValueError(f"Email delivery error (Resend HTTP {resp.status_code}){suffix}")
+
+
+def _send_via_smtp(
+    to_email: str,
+    subject: str,
+    text_body: str,
+    html_body: str,
+    settings: "Settings",
+) -> None:
     smtp_host = _resolve_smtp_host(settings)
-    smtp_port = int(getattr(settings, "smtp_port", 465) or 465)
+    smtp_port = _resolve_smtp_port(settings, smtp_host)
     smtp_user = (getattr(settings, "smtp_user", "") or "").strip()
     smtp_pass = (getattr(settings, "smtp_pass", "") or "").replace(" ", "").strip()
     smtp_from = (getattr(settings, "smtp_from", "") or "").strip() or smtp_user
@@ -126,3 +237,43 @@ def send_otp_email(
         raise ValueError("SMTP login failed. Check SMTP_USER and SMTP_PASS (App Password).") from exc
     except Exception as exc:
         raise ValueError(f"Could not send verification email via SMTP ({type(exc).__name__}).") from exc
+
+
+def send_otp_email(
+    to_email: str,
+    code: str,
+    settings: "Settings",
+    app_name: str = "Neuroplexa AI",
+) -> None:
+    subject, text_body, html_body = _build_otp_bodies(code, app_name)
+
+    has_smtp = smtp_configured(settings)
+    has_resend = resend_configured(settings)
+    if not has_smtp and not has_resend:
+        raise ValueError("Custom SMTP or Resend credentials are not configured.")
+
+    # Prefer SMTP whenever Resend lacks a custom verified sender domain so external emails work immediately.
+    if has_smtp and (not has_resend or not has_custom_resend_sender(settings)):
+        order = ["smtp", "resend"] if has_resend else ["smtp"]
+    elif has_resend:
+        order = ["resend", "smtp"] if has_smtp else ["resend"]
+    else:
+        order = ["smtp"]
+
+    runners: dict[str, Callable[[], None]] = {
+        "resend": lambda: _send_via_resend(to_email, subject, text_body, html_body, settings, app_name),
+        "smtp": lambda: _send_via_smtp(to_email, subject, text_body, html_body, settings),
+    }
+
+    errors: list[str] = []
+    for transport in order:
+        try:
+            runners[transport]()
+            return
+        except Exception as exc:
+            errors.append(str(exc))
+
+    if len(errors) == 1:
+        raise ValueError(errors[0])
+    raise ValueError(f"{errors[0]} (Fallback error: {errors[1]})")
+
