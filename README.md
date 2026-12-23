@@ -2,6 +2,7 @@
 
 <div align="center">
 
+[![Live Demo](https://img.shields.io/badge/Live_Demo-Launch_App-FF4B4B?style=for-the-badge&logo=streamlit)](https://mutimodal.streamlit.app)
 [![Patent Filed](https://img.shields.io/badge/Patent-Filed_%23202631059925-orange?style=for-the-badge&logo=probot)](https://ipindiaservices.gov.in/publicsearch)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-blue?style=for-the-badge&logo=python)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?style=for-the-badge&logo=fastapi)](backend/main.py)
@@ -12,13 +13,15 @@
 
 **Decoupled FastAPI + Streamlit multi-agent system combining rule-based intent pre-routing, a Mixture-of-Agents (MoA) blind evaluation arena with human override, dual JWT / Supabase Auth + 6-digit Email OTP verification (Google/Custom SMTP) with Demo Guest mode, PostgreSQL/SQLite persistence, Redis rate limiting, and Qdrant vector memory.**
 
+🌐 **[Try Live App → mutimodal.streamlit.app](https://mutimodal.streamlit.app)** *(supports 1-Click Demo Guest & Google SMTP Email OTP)*
+
 [Live Demo Preview](#-live-demo--visual-proof) • [ML Benchmarks](#-aiml-quality--accuracy-benchmarks) • [Backend API & Auth](#-decoupled-backend-architecture-fastapi--docker) • [Architecture](#-system-architecture--flow) • [Security Guardrails](#-security-guardrails) • [Setup](#-setup--installation-guide)
 
 <br/>
 
 ### 🎬 Live Demo & Visual Proof
 
-![Neuroplexa AI Live Walkthrough](assets/demo_walkthrough.gif)
+[![Neuroplexa AI Live Walkthrough](assets/demo_walkthrough.gif)](https://mutimodal.streamlit.app)
 
 <details>
 <summary><b>📸 View Individual Live Screenshots (Sign-In Portal + Arena + Mistral Judge + FastAPI Swagger Docs)</b></summary>
