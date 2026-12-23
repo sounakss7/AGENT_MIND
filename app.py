@@ -83,7 +83,7 @@ from backend.auth import (
     send_email_otp,
     verify_email_otp,
 )
-from backend.otp_mailer import describe_mailer_mode, is_resend_sandbox_only, mailer_configured
+from backend.otp_mailer import describe_mailer_mode, mailer_configured
 
 # =================================================================================
 # PAGE SETUP
@@ -100,7 +100,7 @@ def _get_cached_db(database_url: str) -> ChatDatabase:
 
 def get_auth_infra():
     settings = get_settings()
-    # Read fresh values from st.secrets / env on each run so Secrets updates apply without stale cache.
+    # Read fresh values from st.secrets / env on each run so Secrets updates apply cleanly.
     settings.supabase_url = get_secret("SUPABASE_URL") or settings.supabase_url
     settings.supabase_anon_key = (
         get_secret("SUPABASE_ANON_KEY")
@@ -108,7 +108,6 @@ def get_auth_infra():
         or settings.supabase_anon_key
     )
     settings.supabase_jwt_secret = get_secret("SUPABASE_JWT_SECRET") or settings.supabase_jwt_secret
-    settings.supabase_secret_key = get_secret("SUPABASE_SECRET_KEY") or settings.supabase_secret_key
     settings.smtp_host = get_secret("SMTP_HOST") or settings.smtp_host
     smtp_port_s = get_secret("SMTP_PORT").strip()
     if smtp_port_s:
@@ -119,7 +118,6 @@ def get_auth_infra():
     settings.smtp_user = get_secret("SMTP_USER") or settings.smtp_user
     settings.smtp_pass = get_secret("SMTP_PASS") or settings.smtp_pass
     settings.smtp_from = get_secret("SMTP_FROM") or settings.smtp_from
-    settings.resend_api_key = get_secret("RESEND_API_KEY") or settings.resend_api_key
     db_secret = get_secret("DATABASE_URL")
     if db_secret:
         settings.database_url = db_secret
@@ -858,17 +856,16 @@ def render_auth_gate() -> None:
     settings, db = get_auth_infra()
     using_supabase = bool(settings.supabase_url and settings.supabase_anon_key)
     using_mailer = mailer_configured(settings)
-    mailer_label = describe_mailer_mode(settings) or "Custom SMTP OTP"
-    sandbox_resend_only = is_resend_sandbox_only(settings)
+    mailer_label = describe_mailer_mode(settings) or "Custom SMTP"
     otp_ready = using_supabase or using_mailer
-    if using_supabase and using_mailer:
-        mode_label = f"Supabase Auth + {mailer_label}"
+    if using_mailer and using_supabase:
+        mode_label = f"{mailer_label} OTP + Supabase"
     elif using_mailer:
-        mode_label = f"{mailer_label} + Local DB"
+        mode_label = f"{mailer_label} OTP"
     elif using_supabase:
-        mode_label = "Supabase Auth (Email OTP)"
+        mode_label = "Supabase Auth"
     else:
-        mode_label = "Local JWT + PBKDF2-SHA256"
+        mode_label = "Local PBKDF2 + JWT"
 
     with st.sidebar:
         st.markdown('<div class="np-brand-title" style="font-size:1.5rem;">🧠 Neuroplexa AI</div>', unsafe_allow_html=True)
@@ -906,15 +903,15 @@ def render_auth_gate() -> None:
 
         with st.container(border=True):
             if pending_email and otp_ready:
-                st.markdown("#### 📩 Verify Your Email Code")
+                st.markdown("#### 📩 Enter Your 6-Digit Email Code")
                 if pending_notice:
                     st.success(pending_notice)
-                st.info(f"Enter the verification code sent to **{pending_email}**.")
+                st.info(f"Check your Inbox (or Spam) for the 6-digit code sent to **{pending_email}**.")
 
                 with st.form("verify_otp_form", clear_on_submit=False, border=False):
-                    otp_code = st.text_input("Verification Code (OTP)", placeholder="e.g. 123456", max_chars=16)
+                    otp_code = st.text_input("6-Digit Code", placeholder="e.g. 123456", max_chars=16)
                     otp_submit = st.form_submit_button(
-                        "✅ Verify Code & Sign In",
+                        "✅ Verify & Sign In",
                         use_container_width=True,
                         disabled=is_locked,
                         type="primary",
@@ -950,11 +947,11 @@ def render_auth_gate() -> None:
                             except Exception as exc:
                                 st.error(f"Resend error: {exc}")
                 with c_back:
-                    if st.button("⬅️ Change Email", use_container_width=True):
+                    if st.button("⬅️ Back", use_container_width=True):
                         _clear_pending_otp()
                         st.rerun()
             else:
-                signin_tab, signup_tab, otp_tab = st.tabs(["🔐 Sign In", "📝 Create Account", "🔢 Email OTP"])
+                signin_tab, signup_tab, otp_tab = st.tabs(["🔐 Sign In", "📝 Create Account", "✉️ Email Code"])
 
                 with signin_tab:
                     with st.form("signin_form", clear_on_submit=False, border=False):
@@ -997,7 +994,7 @@ def render_auth_gate() -> None:
                                     st.session_state.pending_otp_email = su_email.strip().lower()
                                     st.session_state.pending_otp_mode = "signup"
                                     st.session_state.otp_last_sent_ts = time.time()
-                                    st.session_state.pending_otp_notice = "Account created! Check your inbox for the verification code."
+                                    st.session_state.pending_otp_notice = "Account created! Check your inbox for the 6-digit code."
                                     st.rerun()
                                 else:
                                     _activate_auth_session(res)
@@ -1009,8 +1006,9 @@ def render_auth_gate() -> None:
 
                 with otp_tab:
                     if not otp_ready:
-                        st.info("Passwordless Email OTP activates when Custom SMTP/Resend or Supabase Auth is configured.")
+                        st.info("Passwordless email login activates when Google/Custom SMTP or Supabase Auth is configured.")
                     else:
+                        st.caption("Passwordless sign-in: enter your email to receive a 1-time 6-digit code.")
                         with st.form("send_otp_form", clear_on_submit=False, border=False):
                             otp_email = st.text_input("Email Address", placeholder="sounak@example.com", key="otp_login_email")
                             otp_req_btn = st.form_submit_button(
@@ -1031,11 +1029,6 @@ def render_auth_gate() -> None:
                                 st.error(str(err))
                             except Exception as exc:
                                 st.error(f"OTP service error: {exc}")
-                        if sandbox_resend_only:
-                            st.caption(
-                                "ℹ️ Resend sandbox (`onboarding@resend.dev`) only emails the Resend account owner. "
-                                "Configure `SMTP_USER` + `SMTP_PASS` (Gmail App Password) or a verified `SMTP_FROM` domain for external emails, or use Demo Guest below."
-                            )
 
         if st.button("🚀 Continue as Demo Guest (1-Click)", use_container_width=True):
             res = create_demo_guest_session(settings, db)

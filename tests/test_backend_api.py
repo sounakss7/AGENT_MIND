@@ -351,14 +351,11 @@ def test_supabase_email_otp_send_resend_and_verify(tmp_path: Path):
 
 
 def test_custom_smtp_otp_challenge_flow(tmp_path: Path):
-    from unittest.mock import MagicMock
-
     settings = Settings(
         database_url=f"sqlite:///{tmp_path / 'custom_smtp_otp.db'}",
         jwt_secret_key="smtp-jwt-secret",
         supabase_url="",
         supabase_anon_key="",
-        supabase_secret_key="",
         smtp_user="sender@gmail.com",
         smtp_pass="app-pass-placeholder",
         auth_pepper="custom-otp-pepper",
@@ -410,102 +407,26 @@ def test_custom_smtp_otp_challenge_flow(tmp_path: Path):
             assert login_res.status_code == 200, login_res.text
 
 
-def test_otp_mailer_prefers_smtp_over_resend_sandbox_and_falls_back():
-    from unittest.mock import MagicMock, patch
-    from backend.otp_mailer import (
-        describe_mailer_mode,
-        has_custom_resend_sender,
-        is_resend_sandbox_only,
-        send_otp_email,
-    )
-
-    # 1. Both Gmail SMTP and Resend sandbox configured (even with gmail SMTP_FROM) -> uses SMTP
-    both_sandbox = Settings(
-        smtp_user="sender@gmail.com",
-        smtp_pass="app pass 1234 5678",
-        smtp_from="sender@gmail.com",
-        resend_api_key="re_test_sandbox",
-    )
-    assert has_custom_resend_sender(both_sandbox) is False
-    assert is_resend_sandbox_only(both_sandbox) is False
-    assert describe_mailer_mode(both_sandbox) == "Custom SMTP OTP"
-
-    smtp_calls = []
-
-    def _fake_smtp(to_email, *args):
-        smtp_calls.append(to_email)
-
-    with patch("backend.otp_mailer._send_via_smtp", side_effect=_fake_smtp), patch("requests.post") as m_post:
-        send_otp_email("otheruser@gmail.com", "654321", both_sandbox)
-        assert smtp_calls == ["otheruser@gmail.com"]
-        m_post.assert_not_called()
-
-    # 2. Custom verified domain + Resend 403 -> falls back cleanly to SMTP
-    custom_plus_smtp = Settings(
-        smtp_user="sender@gmail.com",
-        smtp_pass="app-pass-1234",
-        smtp_from="Neuroplexa AI <noreply@neuroplexa.example>",
-        resend_api_key="re_test_custom",
-    )
-    assert has_custom_resend_sender(custom_plus_smtp) is True
-    assert describe_mailer_mode(custom_plus_smtp) == "SMTP + Resend OTP"
-
-    resend_403 = MagicMock()
-    resend_403.status_code = 403
-    resend_403.json.return_value = {"message": "You can only send testing emails to your own email address."}
-
-    smtp_fallback_calls = []
-    with patch("requests.post", return_value=resend_403) as m_post, patch(
-        "backend.otp_mailer._send_via_smtp",
-        side_effect=lambda to_e, *args: smtp_fallback_calls.append(to_e),
-    ):
-        send_otp_email("otheruser@gmail.com", "112233", custom_plus_smtp)
-        assert m_post.call_count == 1
-        assert smtp_fallback_calls == ["otheruser@gmail.com"]
-
-
-def test_otp_mailer_resend_sandbox_403_message():
-    from unittest.mock import MagicMock, patch
-    import pytest
-    from backend.otp_mailer import describe_mailer_mode, is_resend_sandbox_only, send_otp_email
-
-    sandbox_only = Settings(resend_api_key="re_test_only")
-    assert is_resend_sandbox_only(sandbox_only) is True
-    assert describe_mailer_mode(sandbox_only) == "Resend Sandbox OTP"
-
-    resend_403 = MagicMock()
-    resend_403.status_code = 403
-    resend_403.json.return_value = {"message": "You can only send testing emails to your own email address (owner@gmail.com)."}
-
-    with patch("requests.post", return_value=resend_403):
-        with pytest.raises(ValueError) as exc:
-            send_otp_email("different@gmail.com", "998877", sandbox_only)
-        msg = str(exc.value)
-        assert "onboarding@resend.dev" in msg
-        assert "SMTP_USER" in msg
-        assert "SMTP_FROM" in msg
-
-
 def test_failed_otp_delivery_rolls_back_cooldown(tmp_path: Path):
-    from unittest.mock import patch
     from backend.auth import send_email_otp
     from backend.database import ChatDatabase
 
     settings = Settings(
         database_url=f"sqlite:///{tmp_path / 'rollback_otp.db'}",
-        resend_api_key="re_test_only",
+        smtp_user="sender@gmail.com",
+        smtp_pass="app-pass-placeholder",
         auth_pepper="test-pepper",
     )
     db = ChatDatabase(settings.database_url)
     db.init_schema()
 
-    # First attempt fails during email send -> challenge must be deleted (no 60s cooldown lock)
-    with patch("backend.auth.send_otp_email", side_effect=ValueError("Resend sandbox blocked")):
+    # First attempt fails during SMTP send -> challenge must be deleted (no 60s cooldown lock)
+    with patch("backend.auth.send_otp_email", side_effect=ValueError("SMTP network timeout")):
         try:
             send_email_otp("retry@gmail.com", settings, db=db)
             assert False, "Expected ValueError"
         except ValueError as err:
-            assert "Resend sandbox" in str(err)
+            assert "SMTP network timeout" in str(err)
 
     assert db.get_otp_challenge("retry@gmail.com", "email") is None
 
@@ -518,11 +439,9 @@ def test_failed_otp_delivery_rolls_back_cooldown(tmp_path: Path):
 
 def test_smtp_from_sanitization_and_465_to_587_fallback():
     import smtplib
-    from unittest.mock import patch
     import pytest
-    from backend.otp_mailer import _resolve_smtp_from, send_otp_email
+    from backend.otp_mailer import _resolve_smtp_from, describe_mailer_mode, send_otp_email
 
-    # Leftover Resend/custom From values must sanitize back to Gmail sender for Gmail SMTP
     assert _resolve_smtp_from("me@gmail.com", "smtp.gmail.com", "Neuroplexa <onboarding@resend.dev>", "Neuroplexa AI") == "Neuroplexa AI <me@gmail.com>"
     assert _resolve_smtp_from("me@gmail.com", "smtp.gmail.com", "noreply@neuroplexa.ai", "Neuroplexa AI") == "Neuroplexa AI <me@gmail.com>"
     assert _resolve_smtp_from("me@gmail.com", "smtp.gmail.com", "Custom Name <me@gmail.com>", "Neuroplexa AI") == "Custom Name <me@gmail.com>"
@@ -534,6 +453,7 @@ def test_smtp_from_sanitization_and_465_to_587_fallback():
         smtp_port=465,
         smtp_from="Neuroplexa AI <noreply@neuroplexa.ai>",
     )
+    assert describe_mailer_mode(cfg) == "Google SMTP"
 
     tried = []
 
@@ -557,8 +477,7 @@ def test_smtp_from_sanitization_and_465_to_587_fallback():
         assert "SMTP login failed" in str(exc.value)
 
 
-def test_supabase_plus_gmail_smtp_signup_and_login_without_secret_key(tmp_path: Path):
-    from unittest.mock import patch
+def test_supabase_plus_gmail_smtp_signup_and_login(tmp_path: Path):
     from backend.auth import authenticate_account, register_account, send_email_otp, verify_email_otp
     from backend.database import ChatDatabase
 
@@ -567,7 +486,6 @@ def test_supabase_plus_gmail_smtp_signup_and_login_without_secret_key(tmp_path: 
         jwt_secret_key="jwt-secret",
         supabase_url="https://example.supabase.co",
         supabase_anon_key="sb_publishable_test_key",
-        supabase_secret_key="",
         smtp_user="sender@gmail.com",
         smtp_pass="app-pass-1234",
         smtp_host="smtp.gmail.com",
@@ -578,13 +496,13 @@ def test_supabase_plus_gmail_smtp_signup_and_login_without_secret_key(tmp_path: 
     sent_codes = []
 
     with patch("backend.auth.send_otp_email", side_effect=lambda e, c, s, **kw: sent_codes.append((e, c))):
-        # First, passwordless OTP login creates an "otp" user without contacting Supabase Auth API
+        # Passwordless Email Code login works for any external email via Google SMTP
         send_email_otp("user2@gmail.com", settings, db=db)
         assert len(sent_codes) == 1
         otp_login = verify_email_otp("user2@gmail.com", sent_codes[-1][1], settings, db, otp_type="email")
         assert otp_login["user"].provider == "otp"
 
-        # Now user registers a password via Create Account + Email OTP verification
+        # User can also register a password via Create Account + Email Code verification
         reg = register_account("user2@gmail.com", "Second User", "StrongPassword123!", settings, db)
         assert reg["requires_email_confirmation"] is True
         assert len(sent_codes) == 2

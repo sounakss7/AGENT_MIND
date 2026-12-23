@@ -278,7 +278,7 @@ def register_account(
     settings: Settings,
     db: Any,
 ) -> Dict[str, Any]:
-    """Register a user via Custom Mailer + Supabase/Local DB, Supabase Auth, or local DB."""
+    """Register a user via Google/Custom SMTP OTP + DB, Supabase Auth, or local DB."""
     clean_email = email.strip().lower()
     clean_name = name.strip()
     if "@" not in clean_email or "." not in clean_email.split("@")[-1]:
@@ -290,48 +290,6 @@ def register_account(
 
     db.init_schema()
     if mailer_configured(settings):
-        if _supabase_auth_configured(settings) and (getattr(settings, "supabase_secret_key", "") or "").strip():
-            res = _supabase_admin_request(
-                settings,
-                "POST",
-                "users",
-                {
-                    "email": clean_email,
-                    "password": password,
-                    "email_confirm": False,
-                    "user_metadata": {"full_name": clean_name},
-                },
-            )
-            supa_uid = str(res.get("id") or f"supa_{secrets.token_hex(8)}")
-            try:
-                _issue_custom_otp_challenge(
-                    email=clean_email,
-                    purpose="signup",
-                    settings=settings,
-                    db=db,
-                    external_user_id=supa_uid,
-                    name=clean_name,
-                )
-            except Exception:
-                if res.get("id"):
-                    try:
-                        _supabase_admin_request(settings, "DELETE", f"users/{supa_uid}")
-                    except Exception:
-                        pass
-                raise
-            user = db.upsert_external_user(user_id=supa_uid, email=clean_email, name=clean_name, provider="supabase")
-            return {
-                "access_token": "",
-                "user": AuthUser(
-                    user_id=user["id"],
-                    email=user["email"],
-                    name=user["name"],
-                    provider="supabase",
-                    memory_session_id=derive_memory_session_id(user["id"], settings.auth_pepper),
-                ),
-                "requires_email_confirmation": True,
-            }
-
         existing_u = db.get_user_by_email(clean_email)
         if existing_u and (
             existing_u.get("provider") == "local"
@@ -520,31 +478,6 @@ def _validate_email_address(email: str) -> str:
     return clean
 
 
-def _supabase_admin_request(
-    settings: Settings,
-    method: str,
-    endpoint: str,
-    payload: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
-    import requests
-
-    secret_key = (getattr(settings, "supabase_secret_key", "") or "").strip()
-    if not (settings.supabase_url and secret_key):
-        raise ValueError("Supabase Admin secret key is not configured.")
-    url = f"{settings.supabase_url.rstrip('/')}/auth/v1/admin/{endpoint.lstrip('/')}"
-    headers = {
-        "apikey": secret_key,
-        "Authorization": f"Bearer {secret_key}",
-        "Content-Type": "application/json",
-    }
-    resp = requests.request(method, url, json=payload, headers=headers, timeout=10)
-    data = resp.json() if resp.content else {}
-    if resp.status_code >= 400:
-        msg = data.get("msg") or data.get("error_description") or data.get("message") or "Supabase Admin API error"
-        raise ValueError(msg)
-    return data
-
-
 def _hash_otp_code(email: str, purpose: str, code: str, pepper: str) -> str:
     return hmac.new(
         pepper.encode("utf-8"),
@@ -622,26 +555,20 @@ def _verify_custom_otp_challenge(
 
     db.delete_otp_challenge(clean_email, matched_purpose)
 
-    ext_uid = str(challenge.get("external_user_id") or "")
     cname = str(challenge.get("name") or "") or clean_email.split("@")[0]
     pw_hash = str(challenge.get("password_hash") or "")
 
-    if ext_uid and _supabase_auth_configured(settings) and (getattr(settings, "supabase_secret_key", "") or "").strip():
-        _supabase_admin_request(settings, "PUT", f"users/{ext_uid}", {"email_confirm": True})
-        user = db.upsert_external_user(user_id=ext_uid, email=clean_email, name=cname, provider="supabase")
-    elif pw_hash:
-        existing_u = db.get_user_by_email(clean_email)
+    existing_u = db.get_user_by_email(clean_email)
+    if pw_hash:
         if existing_u and not str(existing_u.get("password_hash", "")).startswith("pbkdf2_sha256$"):
             user = db.update_user_credentials(existing_u["id"], cname, pw_hash, provider="local") or existing_u
         else:
             user = existing_u or db.create_user(email=clean_email, name=cname, password_hash=pw_hash, provider="local")
+    elif existing_u:
+        user = existing_u
     else:
-        existing_u = db.get_user_by_email(clean_email)
-        if existing_u:
-            user = existing_u
-        else:
-            uid = f"otp_{hashlib.sha256(clean_email.encode('utf-8')).hexdigest()[:16]}"
-            user = db.upsert_external_user(user_id=uid, email=clean_email, name=cname, provider="otp")
+        uid = f"otp_{hashlib.sha256(clean_email.encode('utf-8')).hexdigest()[:16]}"
+        user = db.upsert_external_user(user_id=uid, email=clean_email, name=cname, provider="otp")
 
     provider = user.get("provider", "otp")
     token = create_access_token(
@@ -670,25 +597,24 @@ def send_email_otp(
     create_user: bool = True,
     db: Any = None,
 ) -> None:
-    """Send a 6-digit Email OTP via Custom SMTP/Resend (when set) or Supabase /auth/v1/otp."""
+    """Send a 6-digit Email OTP via Google/Custom SMTP (when set) or Supabase /auth/v1/otp."""
     clean_email = _validate_email_address(email)
     if mailer_configured(settings) and db is not None:
         db.init_schema()
-        if not create_user and not db.get_user_by_email(clean_email):
-            raise ValueError("No account found for this email address.")
         existing_u = db.get_user_by_email(clean_email)
+        if not create_user and not existing_u:
+            raise ValueError("No account found for this email address.")
         _issue_custom_otp_challenge(
             email=clean_email,
             purpose="email",
             settings=settings,
             db=db,
-            external_user_id=str(existing_u["id"]) if existing_u else "",
             name=str(existing_u["name"]) if existing_u else "",
         )
         return
 
     if not _supabase_auth_configured(settings):
-        raise ValueError("Email OTP requires Custom SMTP/Resend or Supabase Auth configuration.")
+        raise ValueError("Email OTP requires Google/Custom SMTP or Supabase Auth configuration.")
     _supabase_auth_request(
         settings,
         "otp",
@@ -697,7 +623,7 @@ def send_email_otp(
 
 
 def resend_signup_otp(email: str, settings: Settings, db: Any = None) -> None:
-    """Resend signup confirmation OTP via Custom SMTP/Resend (when set) or Supabase /auth/v1/resend."""
+    """Resend signup confirmation OTP via Google/Custom SMTP (when set) or Supabase /auth/v1/resend."""
     clean_email = _validate_email_address(email)
     if mailer_configured(settings) and db is not None:
         db.init_schema()
@@ -708,7 +634,6 @@ def resend_signup_otp(email: str, settings: Settings, db: Any = None) -> None:
                 purpose="signup",
                 settings=settings,
                 db=db,
-                external_user_id=str(prev.get("external_user_id") or ""),
                 name=str(prev.get("name") or ""),
                 password_hash=str(prev.get("password_hash") or ""),
             )
@@ -719,13 +644,12 @@ def resend_signup_otp(email: str, settings: Settings, db: Any = None) -> None:
             purpose="signup",
             settings=settings,
             db=db,
-            external_user_id=str(existing_u["id"]) if existing_u else "",
             name=str(existing_u["name"]) if existing_u else "",
         )
         return
 
     if not _supabase_auth_configured(settings):
-        raise ValueError("Email OTP requires Custom SMTP/Resend or Supabase Auth configuration.")
+        raise ValueError("Email OTP requires Google/Custom SMTP or Supabase Auth configuration.")
     _supabase_auth_request(
         settings,
         "resend",
@@ -740,7 +664,7 @@ def verify_email_otp(
     db: Any,
     otp_type: str = "email",
 ) -> Dict[str, Any]:
-    """Verify a 6-digit Email OTP code via Custom Challenge DB or Supabase /auth/v1/verify."""
+    """Verify a 6-digit Email OTP code via Challenge DB (SMTP) or Supabase /auth/v1/verify."""
     clean_email = _validate_email_address(email)
     clean_token = token.strip().replace(" ", "").replace("-", "")
     if len(clean_token) < 6:
@@ -751,11 +675,10 @@ def verify_email_otp(
         custom_res = _verify_custom_otp_challenge(clean_email, clean_token, otp_type, settings, db)
         if custom_res is not None:
             return custom_res
-        if not _supabase_auth_configured(settings):
-            raise ValueError("No pending OTP found for this email. Click Resend Code first.")
+        raise ValueError("No pending OTP found for this email. Click Resend Code first.")
 
     if not _supabase_auth_configured(settings):
-        raise ValueError("Email OTP requires Custom SMTP/Resend or Supabase Auth configuration.")
+        raise ValueError("Email OTP requires Google/Custom SMTP or Supabase Auth configuration.")
 
     candidate_types = ["signup", "email"] if otp_type == "signup" else ["email", "signup"]
     res: Optional[Dict[str, Any]] = None
