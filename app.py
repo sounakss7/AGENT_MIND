@@ -92,28 +92,34 @@ st.set_page_config(page_title="🤖 Neuroplexa AI", page_icon="🧠", layout="wi
 
 
 @st.cache_resource
+def _get_cached_db(database_url: str) -> ChatDatabase:
+    db = ChatDatabase(database_url)
+    db.init_schema()
+    return db
+
+
 def get_auth_infra():
     settings = get_settings()
-    # On Streamlit Community Cloud, secrets live in st.secrets rather than local .env/files
-    settings.supabase_url = settings.supabase_url or get_secret("SUPABASE_URL")
+    # Read fresh values from st.secrets / env on each run so Secrets updates apply without stale cache.
+    settings.supabase_url = get_secret("SUPABASE_URL") or settings.supabase_url
     settings.supabase_anon_key = (
-        settings.supabase_anon_key
-        or get_secret("SUPABASE_ANON_KEY")
+        get_secret("SUPABASE_ANON_KEY")
         or get_secret("SUPABASE_PUBLISHABLE_KEY")
+        or settings.supabase_anon_key
     )
-    settings.supabase_jwt_secret = settings.supabase_jwt_secret or get_secret("SUPABASE_JWT_SECRET")
-    settings.supabase_secret_key = settings.supabase_secret_key or get_secret("SUPABASE_SECRET_KEY")
-    settings.smtp_host = settings.smtp_host or get_secret("SMTP_HOST")
-    smtp_port_s = get_secret("SMTP_PORT")
+    settings.supabase_jwt_secret = get_secret("SUPABASE_JWT_SECRET") or settings.supabase_jwt_secret
+    settings.supabase_secret_key = get_secret("SUPABASE_SECRET_KEY") or settings.supabase_secret_key
+    settings.smtp_host = get_secret("SMTP_HOST") or settings.smtp_host
+    smtp_port_s = get_secret("SMTP_PORT").strip()
     if smtp_port_s:
         try:
             settings.smtp_port = int(smtp_port_s)
         except ValueError:
             pass
-    settings.smtp_user = settings.smtp_user or get_secret("SMTP_USER")
-    settings.smtp_pass = settings.smtp_pass or get_secret("SMTP_PASS")
-    settings.smtp_from = settings.smtp_from or get_secret("SMTP_FROM")
-    settings.resend_api_key = settings.resend_api_key or get_secret("RESEND_API_KEY")
+    settings.smtp_user = get_secret("SMTP_USER") or settings.smtp_user
+    settings.smtp_pass = get_secret("SMTP_PASS") or settings.smtp_pass
+    settings.smtp_from = get_secret("SMTP_FROM") or settings.smtp_from
+    settings.resend_api_key = get_secret("RESEND_API_KEY") or settings.resend_api_key
     db_secret = get_secret("DATABASE_URL")
     if db_secret:
         settings.database_url = db_secret
@@ -123,8 +129,7 @@ def get_auth_infra():
     jwt_secret = get_secret("JWT_SECRET_KEY")
     if jwt_secret:
         settings.jwt_secret_key = jwt_secret
-    db = ChatDatabase(settings.database_url)
-    db.init_schema()
+    db = _get_cached_db(settings.database_url)
     return settings, db
 
 

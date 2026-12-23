@@ -255,6 +255,21 @@ class ChatDatabase:
             user_id=user_id,
         )
 
+    def update_user_credentials(
+        self,
+        user_id: str,
+        name: str,
+        password_hash: str,
+        provider: str = "local",
+    ) -> Optional[Dict[str, Any]]:
+        with self._connect() as conn:
+            self._execute(
+                conn,
+                "UPDATE users SET name = ?, password_hash = ?, provider = ? WHERE id = ?",
+                (name.strip(), password_hash, provider, user_id),
+            )
+        return self.get_user_by_id(user_id)
+
     # ── Threads & Messages ──────────────────────────────────────────────────
 
     def create_thread(self, user_id: str, title: str) -> Dict[str, Any]:

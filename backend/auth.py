@@ -332,30 +332,33 @@ def register_account(
                 "requires_email_confirmation": True,
             }
 
-        if not _supabase_auth_configured(settings):
-            if db.get_user_by_email(clean_email):
-                raise ValueError("An account with this email already exists.")
-            pw_hash = hash_password(password)
-            _issue_custom_otp_challenge(
+        existing_u = db.get_user_by_email(clean_email)
+        if existing_u and (
+            existing_u.get("provider") == "local"
+            or str(existing_u.get("password_hash", "")).startswith("pbkdf2_sha256$")
+        ):
+            raise ValueError("An account with this email already exists.")
+        pw_hash = hash_password(password)
+        _issue_custom_otp_challenge(
+            email=clean_email,
+            purpose="signup",
+            settings=settings,
+            db=db,
+            name=clean_name,
+            password_hash=pw_hash,
+        )
+        temp_uid = f"pending_{secrets.token_hex(6)}"
+        return {
+            "access_token": "",
+            "user": AuthUser(
+                user_id=temp_uid,
                 email=clean_email,
-                purpose="signup",
-                settings=settings,
-                db=db,
                 name=clean_name,
-                password_hash=pw_hash,
-            )
-            temp_uid = f"pending_{secrets.token_hex(6)}"
-            return {
-                "access_token": "",
-                "user": AuthUser(
-                    user_id=temp_uid,
-                    email=clean_email,
-                    name=clean_name,
-                    provider="local",
-                    memory_session_id=derive_memory_session_id(temp_uid, settings.auth_pepper),
-                ),
-                "requires_email_confirmation": True,
-            }
+                provider="local",
+                memory_session_id=derive_memory_session_id(temp_uid, settings.auth_pepper),
+            ),
+            "requires_email_confirmation": True,
+        }
 
     if _supabase_auth_configured(settings):
         res = _supabase_auth_request(
@@ -415,12 +418,36 @@ def authenticate_account(
     settings: Settings,
     db: Any,
 ) -> Dict[str, Any]:
-    """Sign in via Supabase Auth (when configured) or local PBKDF2 + JWT DB."""
+    """Sign in via verified local PBKDF2 DB or Supabase Auth (when configured)."""
     clean_email = email.strip().lower()
     if not clean_email or not password:
         raise ValueError("Email and password are required.")
 
     db.init_schema()
+    user = db.get_user_by_email(clean_email)
+    if user and str(user.get("password_hash", "")).startswith("pbkdf2_sha256$"):
+        if not verify_password(password, user["password_hash"]):
+            raise ValueError("Invalid email or password.")
+        provider = user.get("provider", "local")
+        token = create_access_token(
+            user_id=user["id"],
+            email=user["email"],
+            name=user["name"],
+            secret_key=settings.jwt_secret_key,
+            expires_minutes=settings.jwt_expire_minutes,
+            provider=provider,
+        )
+        return {
+            "access_token": token,
+            "user": AuthUser(
+                user_id=user["id"],
+                email=user["email"],
+                name=user["name"],
+                provider=provider,
+                memory_session_id=derive_memory_session_id(user["id"], settings.auth_pepper),
+            ),
+        }
+
     if _supabase_auth_configured(settings):
         res = _supabase_auth_request(
             settings,
@@ -451,28 +478,7 @@ def authenticate_account(
             ),
         }
 
-    user = db.get_user_by_email(clean_email)
-    if not user or not verify_password(password, user["password_hash"]):
-        raise ValueError("Invalid email or password.")
-
-    token = create_access_token(
-        user_id=user["id"],
-        email=user["email"],
-        name=user["name"],
-        secret_key=settings.jwt_secret_key,
-        expires_minutes=settings.jwt_expire_minutes,
-        provider=user.get("provider", "local"),
-    )
-    return {
-        "access_token": token,
-        "user": AuthUser(
-            user_id=user["id"],
-            email=user["email"],
-            name=user["name"],
-            provider=user.get("provider", "local"),
-            memory_session_id=derive_memory_session_id(user["id"], settings.auth_pepper),
-        ),
-    }
+    raise ValueError("Invalid email or password.")
 
 
 def create_demo_guest_session(settings: Settings, db: Any) -> Dict[str, Any]:
@@ -625,7 +631,10 @@ def _verify_custom_otp_challenge(
         user = db.upsert_external_user(user_id=ext_uid, email=clean_email, name=cname, provider="supabase")
     elif pw_hash:
         existing_u = db.get_user_by_email(clean_email)
-        user = existing_u or db.create_user(email=clean_email, name=cname, password_hash=pw_hash, provider="local")
+        if existing_u and not str(existing_u.get("password_hash", "")).startswith("pbkdf2_sha256$"):
+            user = db.update_user_credentials(existing_u["id"], cname, pw_hash, provider="local") or existing_u
+        else:
+            user = existing_u or db.create_user(email=clean_email, name=cname, password_hash=pw_hash, provider="local")
     else:
         existing_u = db.get_user_by_email(clean_email)
         if existing_u:

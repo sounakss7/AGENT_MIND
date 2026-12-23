@@ -432,7 +432,7 @@ def test_otp_mailer_prefers_smtp_over_resend_sandbox_and_falls_back():
 
     smtp_calls = []
 
-    def _fake_smtp(to_email, subject, text_body, html_body, cfg):
+    def _fake_smtp(to_email, *args):
         smtp_calls.append(to_email)
 
     with patch("backend.otp_mailer._send_via_smtp", side_effect=_fake_smtp), patch("requests.post") as m_post:
@@ -514,6 +514,90 @@ def test_failed_otp_delivery_rolls_back_cooldown(tmp_path: Path):
     with patch("backend.auth.send_otp_email", side_effect=lambda to_e, code, cfg, **kw: sent.append((to_e, code))):
         send_email_otp("retry@gmail.com", settings, db=db)
     assert len(sent) == 1 and sent[0][0] == "retry@gmail.com"
+
+
+def test_smtp_from_sanitization_and_465_to_587_fallback():
+    import smtplib
+    from unittest.mock import patch
+    import pytest
+    from backend.otp_mailer import _resolve_smtp_from, send_otp_email
+
+    # Leftover Resend/custom From values must sanitize back to Gmail sender for Gmail SMTP
+    assert _resolve_smtp_from("me@gmail.com", "smtp.gmail.com", "Neuroplexa <onboarding@resend.dev>", "Neuroplexa AI") == "Neuroplexa AI <me@gmail.com>"
+    assert _resolve_smtp_from("me@gmail.com", "smtp.gmail.com", "noreply@neuroplexa.ai", "Neuroplexa AI") == "Neuroplexa AI <me@gmail.com>"
+    assert _resolve_smtp_from("me@gmail.com", "smtp.gmail.com", "Custom Name <me@gmail.com>", "Neuroplexa AI") == "Custom Name <me@gmail.com>"
+
+    cfg = Settings(
+        smtp_user="me@gmail.com",
+        smtp_pass="abcd\xa0efgh ijkl\tmnop",
+        smtp_host="smtp.gmail.com",
+        smtp_port=465,
+        smtp_from="Neuroplexa AI <noreply@neuroplexa.ai>",
+    )
+
+    tried = []
+
+    def _fake_deliver(host, port, user, pw, msg, ctx):
+        tried.append((host, port, user, pw, msg["From"]))
+        if port == 465:
+            raise OSError("Port 465 blocked")
+
+    with patch("backend.otp_mailer._deliver_smtp_once", side_effect=_fake_deliver):
+        send_otp_email("other@gmail.com", "123456", cfg)
+
+    assert len(tried) == 2
+    assert tried[0][1] == 465 and tried[1][1] == 587
+    assert tried[1][3] == "abcdefghijklmnop"
+    assert tried[1][4] == "Neuroplexa AI <me@gmail.com>"
+
+    # SMTPAuthenticationError surfaces immediately without retrying 587
+    with patch("backend.otp_mailer._deliver_smtp_once", side_effect=smtplib.SMTPAuthenticationError(535, b"Bad creds")):
+        with pytest.raises(ValueError) as exc:
+            send_otp_email("other@gmail.com", "123456", cfg)
+        assert "SMTP login failed" in str(exc.value)
+
+
+def test_supabase_plus_gmail_smtp_signup_and_login_without_secret_key(tmp_path: Path):
+    from unittest.mock import patch
+    from backend.auth import authenticate_account, register_account, send_email_otp, verify_email_otp
+    from backend.database import ChatDatabase
+
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'supa_gmail_otp.db'}",
+        jwt_secret_key="jwt-secret",
+        supabase_url="https://example.supabase.co",
+        supabase_anon_key="sb_publishable_test_key",
+        supabase_secret_key="",
+        smtp_user="sender@gmail.com",
+        smtp_pass="app-pass-1234",
+        smtp_host="smtp.gmail.com",
+        smtp_port=465,
+        auth_pepper="pepper",
+    )
+    db = ChatDatabase(settings.database_url)
+    sent_codes = []
+
+    with patch("backend.auth.send_otp_email", side_effect=lambda e, c, s, **kw: sent_codes.append((e, c))):
+        # First, passwordless OTP login creates an "otp" user without contacting Supabase Auth API
+        send_email_otp("user2@gmail.com", settings, db=db)
+        assert len(sent_codes) == 1
+        otp_login = verify_email_otp("user2@gmail.com", sent_codes[-1][1], settings, db, otp_type="email")
+        assert otp_login["user"].provider == "otp"
+
+        # Now user registers a password via Create Account + Email OTP verification
+        reg = register_account("user2@gmail.com", "Second User", "StrongPassword123!", settings, db)
+        assert reg["requires_email_confirmation"] is True
+        assert len(sent_codes) == 2
+
+        activated = verify_email_otp("user2@gmail.com", sent_codes[-1][1], settings, db, otp_type="signup")
+        assert activated["user"].provider == "local"
+        assert activated["access_token"]
+
+        # Password Sign In succeeds cleanly using verified PBKDF2 account
+        signed_in = authenticate_account("user2@gmail.com", "StrongPassword123!", settings, db)
+        assert signed_in["user"].email == "user2@gmail.com"
+        assert signed_in["access_token"]
+
 
 
 

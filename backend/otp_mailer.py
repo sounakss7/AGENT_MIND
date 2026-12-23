@@ -197,18 +197,54 @@ def _send_via_resend(
         raise ValueError(f"Email delivery error (Resend HTTP {resp.status_code}){suffix}")
 
 
+def _resolve_smtp_from(smtp_user: str, smtp_host: str, raw_smtp_from: str, app_name: str) -> str:
+    clean_from = (raw_smtp_from or "").strip()
+    if not clean_from:
+        return f"{app_name} <{smtp_user}>"
+    from_addr = parseaddr(clean_from)[1].strip().lower()
+    from_domain = _extract_email_domain(clean_from)
+    if from_domain == "resend.dev" or from_domain.endswith(".resend.dev"):
+        return f"{app_name} <{smtp_user}>"
+    if smtp_host.strip().lower() in {"smtp.gmail.com", "smtp-mail.outlook.com", "smtp.office365.com", "smtp.mail.yahoo.com"}:
+        if from_addr != smtp_user.strip().lower():
+            return f"{app_name} <{smtp_user}>"
+    return clean_from
+
+
+def _deliver_smtp_once(
+    smtp_host: str,
+    port: int,
+    smtp_user: str,
+    smtp_pass: str,
+    msg: EmailMessage,
+    ctx: ssl.SSLContext,
+) -> None:
+    if port == 465:
+        with smtplib.SMTP_SSL(smtp_host, port, context=ctx, timeout=15) as server:
+            server.login(smtp_user, smtp_pass)
+            server.send_message(msg)
+    else:
+        with smtplib.SMTP(smtp_host, port, timeout=15) as server:
+            server.ehlo()
+            server.starttls(context=ctx)
+            server.ehlo()
+            server.login(smtp_user, smtp_pass)
+            server.send_message(msg)
+
+
 def _send_via_smtp(
     to_email: str,
     subject: str,
     text_body: str,
     html_body: str,
     settings: "Settings",
+    app_name: str = "Neuroplexa AI",
 ) -> None:
     smtp_host = _resolve_smtp_host(settings)
     smtp_port = _resolve_smtp_port(settings, smtp_host)
     smtp_user = (getattr(settings, "smtp_user", "") or "").strip()
-    smtp_pass = (getattr(settings, "smtp_pass", "") or "").replace(" ", "").strip()
-    smtp_from = (getattr(settings, "smtp_from", "") or "").strip() or smtp_user
+    smtp_pass = "".join((getattr(settings, "smtp_pass", "") or "").split())
+    smtp_from = _resolve_smtp_from(smtp_user, smtp_host, getattr(settings, "smtp_from", "") or "", app_name)
 
     if not (smtp_host and smtp_user and smtp_pass):
         raise ValueError("Custom SMTP credentials are not configured.")
@@ -221,22 +257,20 @@ def _send_via_smtp(
     msg.add_alternative(html_body, subtype="html")
 
     ctx = ssl.create_default_context()
-    try:
-        if smtp_port == 465:
-            with smtplib.SMTP_SSL(smtp_host, smtp_port, context=ctx, timeout=15) as server:
-                server.login(smtp_user, smtp_pass)
-                server.send_message(msg)
-        else:
-            with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as server:
-                server.ehlo()
-                server.starttls(context=ctx)
-                server.ehlo()
-                server.login(smtp_user, smtp_pass)
-                server.send_message(msg)
-    except smtplib.SMTPAuthenticationError as exc:
-        raise ValueError("SMTP login failed. Check SMTP_USER and SMTP_PASS (App Password).") from exc
-    except Exception as exc:
-        raise ValueError(f"Could not send verification email via SMTP ({type(exc).__name__}).") from exc
+    ports_to_try = [smtp_port, 587] if smtp_port == 465 else [smtp_port]
+    last_exc: Exception | None = None
+    for port in ports_to_try:
+        try:
+            _deliver_smtp_once(smtp_host, port, smtp_user, smtp_pass, msg, ctx)
+            return
+        except smtplib.SMTPAuthenticationError as exc:
+            raise ValueError(
+                "SMTP login failed. Check SMTP_USER and 16-character Gmail App Password in SMTP_PASS."
+            ) from exc
+        except Exception as exc:
+            last_exc = exc
+
+    raise ValueError(f"Could not send verification email via SMTP ({type(last_exc).__name__}).") from last_exc
 
 
 def send_otp_email(
@@ -262,7 +296,7 @@ def send_otp_email(
 
     runners: dict[str, Callable[[], None]] = {
         "resend": lambda: _send_via_resend(to_email, subject, text_body, html_body, settings, app_name),
-        "smtp": lambda: _send_via_smtp(to_email, subject, text_body, html_body, settings),
+        "smtp": lambda: _send_via_smtp(to_email, subject, text_body, html_body, settings, app_name),
     }
 
     errors: list[str] = []
